@@ -3,6 +3,7 @@
 // 先测移动方向一侧的两个角，墙只反弹法向速度，另一轴仍可沿墙滑动。
 module maze_axis(
     input [1:0] level,
+    input [63:0] walls,
     input vertical,
     input [16:0] position, cross_position,
     input signed [11:0] speed,
@@ -31,8 +32,8 @@ module maze_axis(
         end
     end
     wire [1:0] a,b;
-    maze_tile check_a(level,x1,y1,a);
-    maze_tile check_b(level,x2,y2,b);
+    field_tile check_a(level,x1,y1,walls,a);
+    field_tile check_b(level,x2,y2,walls,b);
     always @* begin
         result = proposed;
         velocity = speed;

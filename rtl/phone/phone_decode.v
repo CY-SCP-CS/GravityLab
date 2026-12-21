@@ -9,7 +9,7 @@ module phone_decode #(parameter integer EXPIRE=6000000)(
     output reg [2:0] owner,
     output reg [7:0] serial,
     output reg [3:0] keys,
-    output reg signed [7:0] ax, ay
+    output reg signed [7:0] ax, ay, output reg [3:0] extra_key
 );
     reg [47:0] buffer;
     reg [2:0] previous;
@@ -20,11 +20,14 @@ module phone_decode #(parameter integer EXPIRE=6000000)(
     wire signed [7:0] x = buffer[15:8];
     wire signed [7:0] y = buffer[7:0];
     wire [7:0] sum = 8'hff + number + control + x + y;
-    wire legal = control[7:5]==0 && (control[3:0]==0 || control[3:0]==1 ||
+    wire normal = control[7:5]==0 && (control[3:0]==0 || control[3:0]==1 ||
                  control[3:0]==2 || control[3:0]==4 || control[3:0]==8);
+    wire extended=control[7:5]==1 && control[3:0]>=5;
+    wire legal=normal || extended;
     wire in_range = x>=-64 && x<=64 && y>=-64 && y<=64;
     always @(posedge clk) begin
         request <= 0;
+        extra_key <= 0;
         keys <= 0;
         if (rst) begin
             buffer <= 0;
@@ -59,7 +62,10 @@ module phone_decode #(parameter integer EXPIRE=6000000)(
                         ax <= x;
                         ay <= y;
                         serial <= number;
-                        if (!linked || number!=serial) keys <= control[3:0];
+                        if (!linked || number!=serial) begin
+                            if (extended) extra_key<=control[3:0];
+                            else keys<=control[3:0];
+                        end
                     end
                 end
             end

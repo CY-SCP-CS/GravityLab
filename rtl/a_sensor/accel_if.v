@@ -7,16 +7,35 @@ module accel_if #(
     input clk, rst_n,
     inout scl, sda,
     output reg signed [15:0] raw_x, raw_y, raw_z,
-    output reg raw_valid, ready, fault
+    output reg raw_valid, ready, fault,
+    input mem_req,mem_write,
+    input [7:0] mem_addr,mem_out,
+    output mem_done,mem_error,
+    output [7:0] mem_in
 );
     localparam [2:0] ID=0, STANDBY=1, FORMAT=2, RATE=3, RUN=4, STATUS=5, XYZ=6;
     reg [2:0] step, read_count;
-    reg [31:0] delay_count;
+    localparam W=$clog2(CLK_HZ/100+1);
+    localparam integer RECOVERY=CLK_HZ/100, POLL=CLK_HZ/500, SAMPLE=CLK_HZ/200;
+    reg [W-1:0] delay_count;
     reg pending;
     reg [7:0] addr, value;
     wire [47:0] bytes;
     wire done, error;
-    wire launch = rst_n && !pending && delay_count==0;
+    // 加速度计优先。空档可启动一笔 EEPROM 读写，直到 STOP 才归还总线。
+    reg storage;
+    wire bus_done,bus_busy;
+    wire available=rst_n && !pending && !bus_busy && !bus_done;
+    wire launch = available && delay_count==0;
+    wire service = available && delay_count!=0 && mem_req;
+    assign done=bus_done && !storage;
+    assign mem_done=bus_done && storage;
+    assign mem_error=error;
+    assign mem_in=bytes[7:0];
+    always @(posedge clk) begin
+        if (!rst_n || bus_done) storage<=0;
+        else if (service) storage<=1;
+    end
     wire read_op = step==ID || step==STATUS || step==XYZ;
 
     // 每个状态对应一次总线事务。三轴数据从 0x32 起连续读取。
@@ -44,10 +63,25 @@ module accel_if #(
         endcase
     end
 
+    reg [7:0] bus_addr,bus_value;
+    reg [2:0] bus_length;
+    reg bus_read;
+    always @* begin
+        bus_addr=addr;
+        bus_value=value;
+        bus_length=read_count;
+        bus_read=read_op;
+        if (service) begin
+            bus_addr=mem_addr;
+            bus_value=mem_out;
+            bus_length=1;
+            bus_read=!mem_write;
+        end
+    end
     i2c_master #(.CLK_HZ(CLK_HZ), .I2C_HZ(I2C_HZ), .ADDR(ADDR)) bus(
-        .clk(clk), .rst_n(rst_n), .start(launch), .rd(read_op),
-        .reg_addr(addr), .wr_data(value), .length(read_count),
-        .scl(scl), .sda(sda), .busy(), .done(done), .error(error), .data(bytes)
+        .clk(clk), .rst_n(rst_n), .start(launch || service), .rd(bus_read), .eeprom(service),
+        .reg_addr(bus_addr), .wr_data(bus_value), .length(bus_length),
+        .scl(scl), .sda(sda), .busy(bus_busy), .done(bus_done), .error(error), .data(bytes)
     );
 
     // 10 位有符号值扩展到 16 位时，高六位必须与符号位一致。
@@ -64,7 +98,7 @@ module accel_if #(
         if (!rst_n) begin
             step <= ID;
             pending <= 0;
-            delay_count <= CLK_HZ/100;
+            delay_count <= RECOVERY[W-1:0];
             raw_x <= 0;
             raw_y <= 0;
             raw_z <= 0;
@@ -82,7 +116,7 @@ module accel_if #(
                     fault <= 1;
                     ready <= 0;
                     step <= ID;
-                    delay_count <= CLK_HZ/100;
+                    delay_count <= RECOVERY[W-1:0];
                 end else case (step)
                     ID:      step <= STANDBY;
                     STANDBY: step <= FORMAT;
@@ -91,11 +125,11 @@ module accel_if #(
                     RUN: begin
                         ready <= 1;
                         step <= STATUS;
-                        delay_count <= CLK_HZ/100;
+                        delay_count <= RECOVERY[W-1:0];
                     end
                     STATUS: begin
                         if (bytes[7]) step <= XYZ;
-                        else delay_count <= CLK_HZ/500;
+                        else delay_count <= POLL[W-1:0];
                     end
                     XYZ: begin
                         // 总线驱动将先收到的低字节放低位，三轴同时提交。
@@ -105,7 +139,7 @@ module accel_if #(
                         raw_valid <= 1;
                         fault <= 0;
                         step <= STATUS;
-                        delay_count <= CLK_HZ/200;
+                        delay_count <= SAMPLE[W-1:0];
                     end
                     default: step <= ID;
                 endcase

@@ -42,7 +42,7 @@ module lab_ctrl #(parameter integer STEP_CYCLES=120000)(
             selection <= 0;
         end else if ((mode && keys[3]) || next_level) begin
             // K4 在实验中只切换查看对象，在迷宫中换关并重置成绩。
-            if (selection == 2) selection <= 0;
+            if (mode && selection == 2) selection <= 0;
             else selection <= selection + 1'b1;
         end
     end

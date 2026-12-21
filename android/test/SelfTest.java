@@ -37,6 +37,17 @@ public final class SelfTest {
         Board maze=Board.exchange(new DataInputStream(new ByteArrayInputStream(p)),out,cmd);
         if(!maze.maze || maze.trial || maze.status!=15 || maze.selection!=1 ||
             maze.centiseconds!=4628 || maze.impacts!=12) throw new AssertionError("maze");
+        p[20]=24;
+        p[4]=6;
+        p[18]=2;
+        p[19]=(byte)0xff;
+        p[21]=0;
+        for(int i=0;i<21;i++) p[21]+=p[i];
+        Board custom=Board.exchange(new DataInputStream(new ByteArrayInputStream(p)),out,cmd);
+        long walls=custom.updateMap(0);
+        if (custom.tile(walls,0,9)!='#' || custom.tile(walls,5,9)!='G' ||
+            !custom.stateName().equals("编辑地图") || !custom.parameters().contains("静音") ||
+            Board.command(11,37,true,0,0)[6]!=63) throw new AssertionError("custom map");
         for(String[] rows:MazeMaps.LEVELS) {
             if(rows.length!=6 || rows[0].charAt(0)!='S' || rows[5].charAt(9)!='G')
                 throw new AssertionError("map");

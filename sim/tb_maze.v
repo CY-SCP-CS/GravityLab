@@ -9,7 +9,7 @@ module tb_maze;
     wire signed [11:0] vx,vy;
     wire [31:0] digits;
     wire won,trapped;
-    maze_game dut(clk,clear,tick,level,gx,gy,x,y,vx,vy,digits,won,trapped);
+    maze_game dut(clk,clear,tick,level,gx,gy,x,y,vx,vy,digits,won,trapped,64'd0,2'd1,4'd0,1'b0,1'b0,1'b0,,,,);
     always #5 clk=!clk;
     // 对外可见球心的四角独立采样，检查是否穿透地图墙体。
     wire [8:0] left=x-9'd8, right=x+9'd8;

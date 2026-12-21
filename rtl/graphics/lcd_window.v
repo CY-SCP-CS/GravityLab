@@ -3,7 +3,7 @@
 // 0、1、2 刷球；3 状态；4 坐标或当前星球；5 按键；6 落地时间。
 module lcd_window(
     input clk, rst, poll, mode, demo, maze,
-    input [31:0] maze_digits,
+    input [31:0] maze_digits,input [63:0] walls,input dirty,
     input [8:0] x, px,
     input [7:0] y, ey, my, ly, py,
     input [3:0] status,
@@ -43,7 +43,13 @@ module lcd_window(
         end
     endfunction
     wire [7:0] earth=trial_y(ey), mars=trial_y(my), moon=trial_y(ly);
-    wire full = first || mode!=old_mode || maze!=old_maze || (maze && selection!=old_selection);
+    reg redraw;
+    always @(posedge clk) begin
+        if (rst) redraw<=0;
+        else if (dirty) redraw<=1;
+        else if (poll) redraw<=0;
+    end
+    wire full = redraw || first || mode!=old_mode || maze!=old_maze || (maze && selection!=old_selection);
     reg [8:0] from_x, to_x;
     reg [7:0] from_y, to_y;
     always @* begin
@@ -187,7 +193,7 @@ module lcd_window(
         end
     end
 
-    scene_renderer scene(
+    scene_renderer scene(.walls(walls),
         .maze(old_maze), .maze_digits(old_digits),
         .clk(clk), .mode(old_mode), .demo(old_demo), .restart_label(old_restart), .px(px), .py(py),
         .ball_x(old_x), .ball_y(old_y), .earth_y(old_earth),

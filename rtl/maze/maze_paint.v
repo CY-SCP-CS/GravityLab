@@ -2,12 +2,12 @@
 // 320×192 的地图直接使用物理坐标。蓝色起点、红色交叉陷阱、绿色方格旗。
 module maze_paint(
     input [1:0] level, input [8:0] px, input [7:0] py,
-    output reg [15:0] color
+    output reg [15:0] color,input [63:0] walls
 );
     wire [7:0] y=py-8'd24;
     wire [4:0] u=px[4:0], v=y[4:0];
     wire [1:0] kind;
-    maze_tile field(level,px[8:5],{1'b0,y[7:5]},kind);
+    field_tile field(level,px[8:5],{1'b0,y[7:5]},walls,kind);
     wire pad=u>=6 && u<26 && v>=6 && v<26;
     wire [5:0] diagonal={1'b0,u}+{1'b0,v};
     wire [5:0] other={1'b0,u}+{1'b0,~v};

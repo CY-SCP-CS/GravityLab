@@ -190,6 +190,17 @@ for a,s,c in [(4064,'迷宫',blue),(4074,'陷阱',red),(4084,'通关',mint),(334
     canvas(40,16,panel)
     label(20,8,s,c,14,bold)
     record(a)
+# 16 个 32×16 单色标签共占一个 M9K。第 1 项专用于榜单右栏。
+labels=['暂停','名次','回溯','','','回放','编辑','榜单','榜单','榜单','存入','已存','失败','','','']
+with (assets/'labels.hex').open('w') as f:
+    for s in labels:
+        canvas(32,16,0)
+        face=font(bold,14)
+        l,t,r,b=face.getbbox(s)
+        d.text((16-(r+l)//2,8-(t+b)//2),s,255,font=face)
+        for y in range(16):
+            bits=sum((im.getpixel((x,y))>0)<<x for x in range(32))
+            print('%08x'%bits,file=f)
 print('tile count',len(tiles),'map entries',len(used))
 assert len(tiles)<=1024
 with (assets/'ui_map.mem').open('w') as f:

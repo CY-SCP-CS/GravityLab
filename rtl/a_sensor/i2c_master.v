@@ -5,7 +5,7 @@ module i2c_master #(
     parameter integer CLK_HZ=12000000, I2C_HZ=100000,
     parameter [6:0] ADDR=7'h53
 )(
-    input clk, rst_n, start, rd,
+    input clk, rst_n, start, rd, eeprom,
     input [7:0] reg_addr, wr_data,
     input [2:0] length,
     inout scl, sda,
@@ -21,6 +21,11 @@ module i2c_master #(
     reg [1:0] phase, stage;
     reg [7:0] shift, pointer, payload;
     reg read_op;
+    reg [6:0] device,selected;
+    always @* begin
+        selected=ADDR;
+        if (eeprom) selected=7'h50;
+    end
     wire last_byte = byte_no + 3'd1 == byte_count;
 
     // 1. 开漏引脚。bufif1 的第三个参数为 1 时拉低，否则释放到外部上拉。
@@ -40,7 +45,8 @@ module i2c_master #(
     end
 
     // 2. 每到四分之一位推进一次。总线被占用或从机拉低 SCL 时暂停。
-    reg [31:0] timer, stretch;
+    reg [$clog2(DIV)-1:0] timer;
+    reg [$clog2(CLK_HZ/1000+1)-1:0] stretch;
     wire bus_occupied = state==START && phase==0 && !sda_sync[1];
     wire waiting = !scl_low && (!scl_sync[1] || bus_occupied);
     wire quarter_end = timer == DIV - 1;
@@ -113,7 +119,8 @@ module i2c_master #(
                 payload <= wr_data;
                 read_op <= rd;
                 stage <= WRITE_ADDR;
-                shift <= {ADDR,1'b0};
+                device <= selected;
+                shift <= {selected,1'b0};
                 if (rd && (length==0 || length>6)) begin
                     done <= 1;
                     error <= 1;
@@ -155,7 +162,7 @@ module i2c_master #(
                             end
                             REGISTER: begin
                                 if (read_op) begin
-                                    shift <= {ADDR,1'b1};
+                                    shift <= {device,1'b1};
                                     stage <= READ_ADDR;
                                     state <= RESTART;
                                 end else begin

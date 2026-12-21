@@ -16,7 +16,9 @@ import static cn.gravitylab.step.LabPanel.*;
 
 public final class MainActivity extends Activity implements SensorEventListener, Channel.Listener {
     private LinearLayout root;
-    private TextView link, state, note;
+    private TextView link, state, note, parameters;
+    private LinearLayout history, tune, maps;
+    private Button back,forward,parameter,edit,accept,speaker;
     private Button connect, control, wifi;
     private final Button[] keys = new Button[4];
     private LabPanel panel;
@@ -138,6 +140,21 @@ public final class MainActivity extends Activity implements SensorEventListener,
         control=button(row(13),"开启手机倾斜",0);
         LinearLayout pad=row(9);
         for (int i=0;i<4;i++) keys[i]=button(pad,"",1<<i);
+        history=row(8);
+        button(history,"K5\n暂停",37);
+        button(history,"K6\n回溯",38);
+        accept=button(history,"K7\n继续",39);
+        button(history,"K8\n回放",40);
+        tune=row(8);
+        back=button(tune,"减小",42);
+        forward=button(tune,"增大",43);
+        parameter=button(tune,"切换参数",47);
+        maps=row(8);
+        edit=button(maps,"编辑",41);
+        button(maps,"排行榜",44);
+        button(maps,"DAC",45);
+        speaker=button(maps,"声音",46);
+        parameters=label(row(7),"",12,MINT,1);
         note=label(row(14),"",13,SOFT,1);
         note.setLineSpacing(dp(3),1);
         LinearLayout options=row(12);
@@ -153,7 +170,8 @@ public final class MainActivity extends Activity implements SensorEventListener,
         else b.setAlpha(0.42f);
     }
     private void render(Board b,String info) {
-        boolean same=board!=null && b!=null && board.flags==b.flags && board.status==b.status;
+        boolean same=board!=null && b!=null && board.flags==b.flags && board.status==b.status &&
+            board.selection==b.selection && board.landed==b.landed && board.settings==b.settings;
         board=b;
         panel.present(b);
         boolean online=b!=null;
@@ -180,13 +198,18 @@ public final class MainActivity extends Activity implements SensorEventListener,
             if (b.phone) source="手机倾斜";
             if (b.phone && gyroReady) source="手机倾斜 · 陀螺仪";
             if (b.demo) source="SW4 拨码";
-            state.setText(source+"   /   "+Board.STATE[b.status]);
+            state.setText(source+"   /   "+b.stateName());
             paint(connect,EDGE,WHITE);
             if (trial) note.setText("K2 同时释放三球，K4 切换数码管显示。\nK3 进入迷宫挑战。");
+            else if (b.maze && b.status==6) note.setText("前后移选择格子，K7 切换墙。退出编辑后，按底板 K16 保存。");
+            else if (b.maze && b.status==2) note.setText("每次回退或前进约 0.04 秒。K7 从当前位置继续，练习局不计入榜单。");
+            else if (b.maze && b.ranking()) note.setText("再按排行榜切换名次，第三名之后返回游戏。底板 K16 保存全部成绩。");
+            else if (b.maze && b.status==12) note.setText("EEPROM 读写或校验失败。请检查底板，未保存的数据断电将丢失。");
+            else if (b.maze && b.status==15 && (b.landed&1)!=0) note.setText("练习通关！回溯或回放的成绩不入榜，K2 可重新挑战。");
             else if (b.maze && b.status==15) note.setText("通关！成绩已锁定。按 K4 挑战下一关，按 K2 重来。");
             else if (b.maze && b.status==14) note.setText("踩中陷阱，已回到起点。时间和碰撞次数保留。");
             else if (b.maze && b.demo) note.setText("SW3 换轴，SW1 正向，SW2 负向。关闭 SW4 可用手机。");
-            else if (b.maze) note.setText("从蓝色起点滚到绿色方格旗，避开红叉。\nK1 调平后重新计时，K3 返回实时模式。");
+            else if (b.maze) note.setText("K5 暂停或继续，K6 回溯，K8 回放。第 4 关可编辑。\n底板 K16 保存地图和榜单，K3 返回实时模式。");
             else if (b.demo) note.setText("SW4 正在接管运动。关闭 SW4 后可用手机倾斜。");
             else if (armed) note.setText("自然握住手机，按 K1 设定水平零点。\n向右或向下压低手机，观察小球与加速度变化。");
             else if (!hasSample) note.setText("暂未收到手机传感器读数，仍可查看开发板和操作按键。");
@@ -197,6 +220,35 @@ public final class MainActivity extends Activity implements SensorEventListener,
         if (armed) paint(control,BLUE,BG);
         else paint(control,MINT,BG);
         enable(control,online && !b.demo && !b.calibrating && (armed || (!trial && hasSample)));
+        int visible=View.GONE;
+        if (online && b.maze) visible=View.VISIBLE;
+        history.setVisibility(visible);
+        tune.setVisibility(visible);
+        maps.setVisibility(visible);
+        parameters.setVisibility(visible);
+        if (online && b.maze) {
+            boolean editing=b.status==6, seek=b.status==2;
+            enable(edit,b.selection==3);
+            edit.setText("编辑");
+            accept.setText("K7\n继续");
+            back.setText("减小");
+            forward.setText("增大");
+            parameter.setText("调灵敏度");
+            if ((b.settings&1)!=0) parameter.setText("调摩擦");
+            if (editing) {
+                edit.setText("退出编辑");
+                accept.setText("K7\n切墙");
+                back.setText("上一格");
+                forward.setText("下一格");
+            }
+            if (seek) {
+                back.setText("回退");
+                forward.setText("前进");
+            }
+            speaker.setText("静音");
+            if ((b.settings&2)!=0) speaker.setText("开声音");
+            parameters.setText(b.parameters());
+        }
         String one="校准",two="回中",three="实验",four="—";
         if (trial) {
             one="—";

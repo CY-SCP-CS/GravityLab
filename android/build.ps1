@@ -1,18 +1,12 @@
 # PowerShell 7。仅依赖本机 JDK 17 与 SDK 35，不下载依赖。
 param(
-    [string]$Sdk=$env:ANDROID_HOME,
-    [string]$Jdk=$env:JAVA_HOME,
-    [string]$Frame='',
+    [string]$Sdk='D:/VS/共享/Android/android-sdk',
+    [string]$Jdk='D:/VS/共享/Android/openjdk/jdk-17.0.14',
+    [string]$Frame="$PSScriptRoot/../results/telemetry.hex",
     [string]$Build="$PSScriptRoot/build",
     [switch]$TestOnly
 )
 $ErrorActionPreference='Stop'
-if (!$Jdk) { throw 'Set JAVA_HOME or pass -Jdk.' }
-if (!$Sdk -and !$TestOnly) { throw 'Set ANDROID_HOME or pass -Sdk.' }
-if (!$Frame) {
-    $Frame="$PSScriptRoot/../results/telemetry.hex"
-    if (!(Test-Path -LiteralPath $Frame)) { $Frame="$PSScriptRoot/../sim/fixtures/telemetry.hex" }
-}
 $bt="$Sdk/build-tools/35.0.0"
 $api="$Sdk/platforms/android-35/android.jar"
 $java="$Jdk/bin/java.exe"
@@ -59,3 +53,4 @@ try {
     Confirm-LabResult
     Write-Output $apk
 } finally { Pop-Location }
+

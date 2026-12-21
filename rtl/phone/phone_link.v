@@ -19,7 +19,8 @@ module phone_link #(
     input [23:0] scores,
     input [1:0] selection,
     input [2:0] landed,
-    input maze, input [31:0] maze_digits
+    input maze, input [31:0] maze_digits,
+    input [63:0] walls,input [7:0] settings,output [3:0] extra_key
 );
     wire ready, sending, valid, payload, ok, error, prompt, reboot, request, online;
     wire [7:0] outgoing, incoming, serial;
@@ -27,7 +28,7 @@ module phone_link #(
     wifi_uart #(.DIV(DIV)) uart(clk,rst,rx,sending,outgoing,tx,ready,valid,incoming);
     esp_input parser(clk,rst,valid,incoming,payload,ok,error,prompt,reboot,client);
     phone_decode #(.EXPIRE(EXPIRE)) decoder(
-        clk,rst || !online,payload,incoming,client,request,active,owner,serial,keys,ax,ay
+        clk,rst || !online,payload,incoming,client,request,active,owner,serial,keys,ax,ay,extra_key
     );
 
     // 仅限制图表字段，物理引擎仍使用原始 20 位加速度。
@@ -43,7 +44,7 @@ module phone_link #(
     reg [47:0] detail;
     always @* begin
         detail={scores,moon,mars,earth};
-        if (maze) detail={16'd0,maze_digits};
+        if (maze) detail={settings,walls[serial[2:0]*8+:8],maze_digits};
     end
     wire [7:0] flags = {1'b0,maze,calibrating,offline,demo,phone,started,mode};
     wire [167:0] snapshot = {

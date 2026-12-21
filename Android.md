@@ -1,14 +1,12 @@
-# GravityLab 安卓 1.1 上板指南
+# GravityLab 安卓 1.2 上板指南
 
 迷宫版本需同时更新 APK 和 SOF。连接方法不变。要玩迷宫，完成连接后在实时模式按两次 K3。
-
-如需构建 APK，请先按 [快速开始](README.md#快速开始) 配置环境。
 
 此版本面向 STEP MAX10M08（10M08SAM153C8G，12 MHz）与 STEP BaseBoard V4.0。原理图第 1、9 页和实验指导书第 16 章标注无线模块为 ESP8266-12F。若实物确为 ESP32，请先核对串口连接和 AT 固件。
 
 ## 第一步　只测手机
 
-在 Android 8.0 及以上手机上安装 `android/build/GravityLab.apk`。这是本地调试签名的版本。打开后先看「手机水平仪」。屏幕朝上、竖屏握住，压低右边，圆点应右移。压低下边，圆点应下移。这一页只读取本机传感器，不能证明开发板已连接。
+在 Android 8.0 及以上手机上安装 `android/GravityLab.apk`。这是本地调试签名的版本。打开后先看「手机水平仪」。屏幕朝上、竖屏握住，压低右边，圆点应右移。压低下边，圆点应下移。这一页只读取本机传感器，不能证明开发板已连接。
 
 ## 第二步　加载 FPGA
 
@@ -44,6 +42,9 @@
 
 ## 第六步　迷宫挑战
 
+[扩展按键与演示步骤](Plus.md) 说明回溯、编辑、查榜和 DAC。请更新到 1.2 再进第四关。保存仅限底板 K16。
+
+
 实验模式下再按一次 K3 进入。实时模式也可以先开启手机倾斜，然后按两次 K3。在迷宫中同样能开启或关闭手机控制。轻压手机边缘，从左上蓝框滚到右下绿色方格旗。碰到红叉回到起点，保留时间与碰撞数。通关后成绩锁定。
 
 | 迷宫按键 | 操作 |
@@ -51,7 +52,7 @@
 | K1 | 手机调平或板载校准，同时重开本关，拨码模式禁用 |
 | K2 | 重来，时间和碰撞次数归零 |
 | K3 | 返回实时模式 |
-| K4 | 三关循环切换 |
+| K4 | 四关循环切换，第四关为自定义图 |
 
 提示“离线”时可启用手机倾斜或 SW4 拨码。手机上的时间和碰撞数均由 FPGA 回传。数码管左三位是碰撞次数，右五位是用时。更多细节见 [工程说明](README.md)。
 
@@ -73,14 +74,14 @@ FPGA 的 `rtl/phone` 内，wifi_uart 处理异步串口，esp_input 分开 AT �
 Android 的 `android/src` 内，Channel 绑定对应 Wi-Fi 网络，Board 编解码，Tilt 处理角速度与重力读数，LabPanel 绘图，MainActivity 管理界面、按键和前后台。优先使用重力传感器，可回退到加速度计。检测到陀螺仪后用角速度预测短时间内重力方向的变化，再用实测重力校正漂移。
 
 - 手机使用 192.168.4.1 的 TCP 8765 端口，每次收到回复后再发下一次请求。理想间隔 40 ms，实际刷新率受串口、无线和手机调度影响。
-- 请求 7 字节，依次为 A5、5A、序号、控制、X、Y、校验。控制位 4 表示启用手机，低四位对应 K1 至 K4，每帧至多一个按键。X/Y 是 -64 至 64 的有符号字节。
+- 请求 7 字节，依次为 A5、5A、序号、控制、X、Y、校验。控制位 4 表示启用手机。位 5 为 0 时低四位是 K1 至 K4 的独热码或全零，位 5 为 1 时低四位直接表示键号 5 至 15，每帧至多一个按键。X/Y 是 -64 至 64 的有符号字节。
 - 应答 22 字节。0–1 为 ASCII GL，2 为序号，3 的位 0 至 5 依次为实验、已起跑、手机接管、拨码、板载离线、板载校准。4 为状态，5–6 为 X，7 为 Y，8–9 为有符号轴加速度，10–13 为两轴有符号 Q8 速度。14–16 为地火月高度，17–19 为三球步数，20 的低三位表示落地，位 4 至 3 表示选中对象，21 为校验。多字节低位先发。两种帧均取此前各字节累加和的低 8 位。
-- 迷宫应答将字节 3 的位 6 置 1，字节 14 至 17 复用为低位在前的八位 BCD 成绩，高三位碰撞数、低五位百分秒。字节 20 的位 4 至 3 为关卡索引 0 至 2。状态编号 13、14、15 分别为迷宫、陷阱、通关。
-- 工程使用教学用共享热点密码，应用层没有独立身份认证。仅供受控环境中的一台手机操作。热点密码随源码公开，附近获知密码的设备也可以连接。
-- 参考 STEP 实验指导书第 16 章，以及乐鑫 [Wi-Fi AT 命令](https://docs.espressif.com/projects/esp-at/en/release-v2.2.0.0_esp8266/AT_Command_Set/Wi-Fi_AT_Commands.html) 与 [TCP/IP AT 命令](https://docs.espressif.com/projects/esp-at/en/release-v2.2.0.0_esp8266/AT_Command_Set/TCP-IP_AT_Commands.html)。
+- 迷宫应答将字节 3 的位 6 置 1，字节 14 至 17 复用为低位在前的八位 BCD 成绩，高三位碰撞数、低五位百分秒。字节 20 的位 4 至 3 为关卡索引 0 至 3，低三位从低到高表示练习、查榜和编辑。字节 18 是墙位图的一个字节，索引为序号低三位。字节 19 从高到低为灵敏度、摩擦、DAC 通道各两位，静音与摩擦选择各一位。查榜时碰撞字段替换为名次。状态编号 13、14、15 分别为迷宫、陷阱、通关。
+- 工程使用教学用共享热点密码，应用层没有独立身份认证。仅供受控环境中的一台手机操作。若公开源码或在多人环境部署，建议修改 esp_commands.v、tb_phone.v 及应用内的提示后重新编译。
+- 参考用户提供的 STEP 实验指导书第 16 章，以及乐鑫 [Wi-Fi AT 命令](https://docs.espressif.com/projects/esp-at/en/release-v2.2.0.0_esp8266/AT_Command_Set/Wi-Fi_AT_Commands.html) 与 [TCP/IP AT 命令](https://docs.espressif.com/projects/esp-at/en/release-v2.2.0.0_esp8266/AT_Command_Set/TCP-IP_AT_Commands.html)。
 
 ## 复测与限制
 
-从工程根目录用 PowerShell 7 运行 `./run_sim.ps1`，再运行 `./android/build.ps1`。脚本从 ANDROID_HOME 和 JAVA_HOME 读取 SDK 和 JDK 路径，也可传入 -Sdk 和 -Jdk。加 -TestOnly 只测 Java 协议和传感器算法。测试读取 `results/telemetry.hex` 与 `results/maze_frame.hex`，由 tb_phone 从仿真串口发送脚直接采样生成。如果还没有本地仿真结果，脚本会读取 sim/fixtures 中的同一组样本。重建的 APK 和调试密钥保存在 android/build，请勿分发私钥。
+从工程根目录用 PowerShell 7 运行 `./run_sim.ps1`，再运行 `./android/build.ps1`。脚本默认使用本机 SDK 35、Build Tools 35.0.0 和 JDK 17，也可传入 -Sdk 和 -Jdk。加 -TestOnly 只测 Java 协议和传感器算法。测试读取 `results/telemetry.hex` 与 `results/maze_frame.hex`，由 tb_phone 从仿真串口发送脚直接采样生成。重建的 APK 和调试密钥保存在 android/build，请勿分发私钥。
 
 已通过 Quartus 完整编译、Questa 八组仿真、Java 协议与姿态测试、APK v2/v3 签名校验和 zipalign 对齐检查。尚未在实体开发板、实体手机或 Android 模拟器上运行。热点兼容性、实际延迟、握姿方向和渲染效果仍需按前六步验收。

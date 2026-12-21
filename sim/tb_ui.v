@@ -26,7 +26,8 @@ module tb_ui;
         if (mobile) panel_status=12;
         if (maze) panel_status=maze_state;
     end
-    scene_renderer screen(
+    reg [63:0] walls=0;
+    scene_renderer screen(.walls(walls),
         .maze(maze),.maze_digits(maze_digits),
         .clk(clk),.mode(mode),.demo(demo),.restart_label(started),.px(px),.py(py),.ball_x(ball_x),.ball_y(ball_y),
         .earth_y(ey),.mars_y(my),.moon_y(ly),.coord_x(coord_x),.coord_y(coord_y),
@@ -122,6 +123,13 @@ module tb_ui;
         selection=2; maze_state=15; maze_digits=32'h01204628;
         ball_x=304; ball_y=200;
         frame("results/maze3.rgb565");
+        selection=3; maze_state=6; maze_digits=0; walls=64'h002002082080208e;
+        ball_x=48; ball_y=40;
+        frame("results/edit.rgb565");
+        maze_state=2; maze_digits=32'h00200648; ball_x=144;
+        frame("results/seek.rgb565");
+        maze_state=7; maze_digits=32'h00100965;
+        frame("results/rank.rgb565");
         $display("PASS tb_ui checks=%0d",checks);
         $finish;
     end

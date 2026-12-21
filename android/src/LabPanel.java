@@ -35,7 +35,16 @@ final class LabPanel extends View {
         if (board==null) invalidate();
     }
 
+    private long custom;
+    private int received;
     void present(Board next) {
+        if (next==null || !next.maze) {
+            custom=0;
+            received=0;
+        } else {
+            custom=next.updateMap(custom);
+            received|=1<<next.block;
+        }
         if (next==null || board==null || board.trial!=next.trial || board.maze!=next.maze ||
             board.phone!=next.phone || board.demo!=next.demo ||
             (next.status==6 && board.status!=6)) count=0;
@@ -174,24 +183,29 @@ final class LabPanel extends View {
         if (board.status==14) color=0xffff6578;
         if (board.status==15) color=MINT;
         text(c,"迷宫  /  第 "+(board.selection+1)+" 关",15,28,17,WHITE,Paint.Align.LEFT);
-        text(c,Board.STATE[board.status],325,27,14,color,Paint.Align.RIGHT);
-        String[] map=MazeMaps.LEVELS[board.selection];
+        text(c,board.stateName(),325,27,14,color,Paint.Align.RIGHT);
+        boolean syncing=board.selection==3 && received!=255;
         box(c,10,44,330,236,BG);
         for (int row=0;row<6;row++) {
             for (int col=0;col<10;col++) {
                 int x=10+32*col, y=44+32*row;
-                drawTile(c,map[row].charAt(col),x,y);
+                if (!syncing) drawTile(c,board.tile(custom,row,col),x,y);
             }
         }
         c.save();
         c.clipRect(10,44,330,236);
-        ball(c,10+board.x,20+board.y,MINT);
+        if (syncing) mid(c,"正在同步地图",170,140,15,SOFT);
+        else ball(c,10+board.x,20+board.y,MINT);
         c.restore();
         box(c,10,248,165,318,BG);
         box(c,175,248,330,318,BG);
         mid(c,"挑战用时",87,269,12,SOFT);
-        mid(c,"碰撞次数",252,269,12,SOFT);
-        mid(c,String.format(Locale.US,"%.2f s",board.centiseconds/100f),87,300,22,MINT);
+        String right="碰撞次数";
+        if (board.ranking()) right="本关名次";
+        mid(c,right,252,269,12,SOFT);
+        String time=String.format(Locale.US,"%.2f s",board.centiseconds/100f);
+        if (board.ranking() && board.centiseconds==0) time="暂无成绩";
+        mid(c,time,87,300,22,MINT);
         mid(c,Integer.toString(board.impacts),252,300,22,WHITE);
         mid(c,"■  起点",55,345,13,BLUE);
         mid(c,"×  陷阱",170,345,13,0xffff6578);
@@ -233,7 +247,7 @@ final class LabPanel extends View {
 
     private void experiment(Canvas c) {
         text(c,"三球落体",15,27,16,WHITE,Paint.Align.LEFT);
-        text(c,Board.STATE[board.status],325,27,13,MINT,Paint.Align.RIGHT);
+        text(c,board.stateName(),325,27,13,MINT,Paint.Align.RIGHT);
         for (int i=0;i<3;i++) {
             int x=170+(1-i)*108;
             int color=COLORS[i];

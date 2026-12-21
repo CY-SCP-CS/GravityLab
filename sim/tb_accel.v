@@ -11,7 +11,7 @@ module tb_accel;
     wire signed [19:0] gx,gy;
     wire signed [15:0] rx,ry,rz;
     gravity_input #(.CLK_HZ(2000000)) dut(clk,rst_n,req,1'b0,trial,scl,sda,
-        busy,done,ready,fault,held,gx,gy,valid,rx,ry,rz,rv);
+        busy,done,ready,fault,held,gx,gy,valid,rx,ry,rz,rv,1'b0,1'b0,8'd0,8'd0,,,);
     integer samples=0, updates=0;
     reg prev=0;
     always @(negedge clk) if (rst_n) begin

@@ -8,7 +8,10 @@ module gravitylab_top #(parameter integer STEP_CYCLES=120000)(
     output [7:0] earth_y,mars_y,moon_y,
     output [2:0] landed, output reg [15:0] steps, output hit,
     output [23:0] scores, output reg started, output reg signed [19:0] vx,vy,
-    output maze,won,trapped, output [31:0] maze_digits
+    output maze,won,trapped, output [31:0] maze_digits,
+    input [63:0] walls, input [1:0] friction, input [3:0] commands,
+    input left,right,hold,editing,
+    output [1:0] playback,output [7:0] offset,output assisted,impact
 );
     wire reset_ball,start_trial,physics_tick;
     wire signed [19:0] x,y,live_vx,live_vy;
@@ -51,7 +54,9 @@ module gravitylab_top #(parameter integer STEP_CYCLES=120000)(
     wire [7:0] maze_y;
     wire signed [11:0] maze_vx,maze_vy;
     maze_game challenge(
-        .clk(clk), .clear(rst || !maze || reset_ball), .tick(physics_tick),
+        .clk(clk), .clear(rst || !maze || reset_ball || editing), .step(physics_tick),
+        .walls(walls),.friction(friction),.commands(commands),.left(left),.right(right),
+        .hold(hold),.playback(playback),.offset(offset),.assisted(assisted),.impact(impact),
         .level(selection), .gx(input_x), .gy(input_y),
         .ball_x(maze_x), .ball_y(maze_y), .vx(maze_vx), .vy(maze_vy),
         .digits(maze_digits), .won(won), .trapped(trapped)

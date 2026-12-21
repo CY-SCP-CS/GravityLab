@@ -3,11 +3,12 @@
 // 连续贴墙时，离开墙面至少 10 步后才记录下一次碰撞。
 module maze_score(
     input clk, clear, tick, running, impact,
-    output [31:0] digits
+    output [31:0] digits,
+    input restore, input [35:0] history, output reg [3:0] quiet
 );
     reg [19:0] elapsed;
     reg [11:0] hits;
-    reg [3:0] quiet;
+
     assign digits={hits,elapsed};
     function [19:0] increment;
         input [19:0] value;
@@ -33,6 +34,8 @@ module maze_score(
             elapsed<=0;
             hits<=0;
             quiet<=0;
+        end else if (restore) begin
+            {hits,elapsed,quiet}<=history;
         end else begin
             if (tick && running && elapsed!=20'h99999) elapsed<=increment(elapsed);
             if (impact) begin

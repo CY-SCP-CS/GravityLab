@@ -4,7 +4,8 @@
 module Course_work_26 #(
     parameter integer STEP_CYCLES = 120000,
     parameter integer ROW_CYCLES = 36000,
-    parameter SWAP_XY = 0, NEG_X = 0, NEG_Y = 0,
+    // 板载 ADXL345 的 Y 轴与屏幕向下方向相反。手机和拨码不经过这里。
+    parameter SWAP_XY = 0, NEG_X = 0, NEG_Y = 1,
     parameter integer CAL_CYCLES = 24000000
 )(
     input clk, rst_n,
@@ -14,7 +15,9 @@ module Course_work_26 #(
     output [7:0] led_n,
     output lcd_blk, lcd_rst_n, lcd_cs_n, lcd_sck, lcd_mosi, lcd_dc,
     output seg_sck, seg_din, seg_rck,
-    input wifi_rx, output wifi_tx
+    input wifi_rx, output wifi_tx,
+    input enc_a,enc_b,enc_n,
+    output beep,dac_sync_n,dac_sclk,dac_sdi
 );
     // 1. 核心板 KEY4 全局复位。矩阵键盘第一行对应 K1 至 K4。
     wire rst;
@@ -34,12 +37,16 @@ module Course_work_26 #(
     endgenerate
 
     // 2. 采集、校准以及故障监视。
+    wire mem_req,mem_write,mem_done,mem_error;
+    wire [7:0] mem_addr,mem_out,mem_in;
     wire req, busy, done, cancel_cal;
     wire ready, fault, valid, offline, timeout_flag;
     wire signed [19:0] live_x, live_y;
 
     gravity_input #(.SWAP_XY(SWAP_XY), .NEG_X(NEG_X), .NEG_Y(NEG_Y)) sensor(
         .clk(clk), .rst_n(!rst), .scl(scl), .sda(sda),
+        .mem_req(mem_req),.mem_write(mem_write),.mem_addr(mem_addr),.mem_out(mem_out),
+        .mem_done(mem_done),.mem_error(mem_error),.mem_in(mem_in),
         .calib_req(req), .cancel_cal(cancel_cal), .calib_busy(busy), .calib_done(done),
         .ready(ready), .fault(fault), .sensor_valid(valid), .gx(live_x), .gy(live_y),
         .trial_mode(1'b0), .held(), .raw_x(), .raw_y(), .raw_z(), .raw_valid()
@@ -72,42 +79,101 @@ module Course_work_26 #(
     wire [15:0] steps;
     wire [23:0] scores;
     wire started;
-    wire [3:0] status, board_status;
+    wire [3:0] status, board_status,notice;
+    wire [63:0] walls;
+    wire [1:0] playback,gain,friction,ranking;
+    wire [7:0] offset,settings,lamps,pointer_y;
+    wire [8:0] pointer_x;
+    wire [19:0] best;
+    wire hit,impact,mute,show_lamps,left,right,hold,editing,dirty,assisted;
+    wire signed [19:0] raw_gx,raw_gy;
+    wire [3:0] extra_key;
+    reg [15:0] actions;
+    always @* begin
+        actions=press;
+        actions[3:0]=press[3:0] | remote;
+        if (extra_key>=5 && extra_key<=15) actions[extra_key-1'b1]=1;
+    end
+    lab_panel extras(
+        .clk(clk),.rst(rst),.maze(maze),.mode(mode),.won(won),.assisted(assisted),
+        .level(selection),.playback(playback),.press(actions),
+        .a(enc_a),.b(enc_b),.button_n(enc_n),.digits(maze_digits),
+        .vx(vx),.vy(vy),.x(x),.y(y),.sync_n(dac_sync_n),.sclk(dac_sclk),.sdi(dac_sdi),
+        .walls(walls),.gain(gain),.friction(friction),.ranking(ranking),
+        .editing(editing),.mute(mute),.left(left),.right(right),.hold(hold),.redraw(dirty),
+        .pointer_x(pointer_x),.pointer_y(pointer_y),.best(best),.notice(notice),
+        .settings(settings),.lamps(lamps),.show_lamps(show_lamps),
+        .mem_req(mem_req),.mem_write(mem_write),.mem_addr(mem_addr),.mem_out(mem_out),
+        .mem_done(mem_done),.mem_error(mem_error),.mem_in(mem_in)
+    );
+    reg [8:0] view_x;
+    reg [7:0] view_y;
+    reg [31:0] view_digits;
+    always @* begin
+        view_x=x;
+        view_y=y;
+        view_digits=maze_digits;
+        if (editing) begin
+            view_x=pointer_x;
+            view_y=pointer_y;
+        end
+        if (ranking!=0) view_digits={10'd0,ranking,best};
+    end
     phone_control controls(
         .clk(clk), .rst(rst), .demo(demo), .mode(mode), .active(active),
         .board_update(board_update), .board_x(board_x), .board_y(board_y),
         .ax(ax), .ay(ay), .physical(press[3:0]), .remote(remote),
-        .phone(phone), .update(update), .keys(keys), .gx(gx), .gy(gy)
+        .phone(phone), .update(update), .keys(keys), .gx(raw_gx), .gy(raw_gy)
     );
+    gain_axis scale_x(raw_gx,gain,gx);
+    gain_axis scale_y(raw_gy,gain,gy);
+    reg [2:0] phone_flags;
+    always @* begin
+        phone_flags=landed;
+        if (maze) phone_flags={editing,ranking!=0,assisted};
+    end
     phone_link wireless(
+        .walls(walls),.settings(settings),.extra_key(extra_key),
         .clk(clk), .rst(rst), .rx(wifi_rx), .tx(wifi_tx),
         .active(active), .keys(remote), .ax(ax), .ay(ay),
         .mode(mode), .started(started), .phone(phone), .demo(demo),
         .offline(offline), .calibrating(calibrating), .status(status),
-        .x(x), .y(y), .gx(gx), .gy(gy), .vx(vx), .vy(vy),
+        .x(view_x), .y(view_y), .gx(gx), .gy(gy), .vx(vx), .vy(vy),
         .earth(earth_y), .mars(mars_y), .moon(moon_y), .scores(scores),
-        .selection(selection), .landed(landed), .maze(maze), .maze_digits(maze_digits)
+        .selection(selection), .landed(phone_flags), .maze(maze), .maze_digits(view_digits)
     );
     gravitylab_top #(.STEP_CYCLES(STEP_CYCLES)) lab(
+        .walls(walls),.friction(friction),.commands(actions[7:4]),
+        .left(left),.right(right),.hold(hold),.editing(editing),
+        .playback(playback),.offset(offset),.assisted(assisted),.impact(impact),
         .clk(clk), .rst(rst), .keys(keys), .gx(gx), .gy(gy), .sensor_valid(update),
         .calib_req(req), .calib_busy(busy), .calib_done(done || cancel_cal),
         .calibrating(calibrating), .mode(mode), .selection(selection),
-        .ball_x(x), .ball_y(y), .hit(), .earth_y(earth_y), .mars_y(mars_y),
+        .ball_x(x), .ball_y(y), .hit(hit), .earth_y(earth_y), .mars_y(mars_y),
         .moon_y(moon_y), .landed(landed), .steps(steps), .scores(scores), .started(started), .vx(vx), .vy(vy),
         .maze(maze), .won(won), .trapped(trapped), .maze_digits(maze_digits)
     );
 
     // 5. 三个显示设备各自读取状态，互不等待。
+    wire [7:0] plain_led;
+    reg [7:0] panel_led;
+    always @* begin
+        panel_led=plain_led;
+        if (show_lamps) panel_led=~lamps;
+        if (maze && playback!=0) panel_led=~offset;
+    end
+    feedback sounds(clk,rst,mute,hit || impact,trapped,won || (&landed),
+        |actions,panel_led,led_n,beep);
     status_led indicators(
         .mode(mode), .demo(demo), .timeout_flag(timeout_flag), .offline(offline),
         .calibrating(calibrating), .ready(ready), .negative_x(gx[19]), .negative_y(gy[19]),
-        .selection(selection), .landed(landed), .led_n(led_n)
+        .selection(selection), .landed(landed), .led_n(plain_led)
     );
     wire [31:0] normal_digits;
     reg [31:0] digits;
     always @* begin
         digits=normal_digits;
-        if (maze) digits=maze_digits;
+        if (maze) digits=view_digits;
     end
     result_view view(
         .mode(mode), .selection(selection), .steps(steps),
@@ -134,14 +200,16 @@ module Course_work_26 #(
             if (!phone && !demo && timeout_flag) screen_status = 4;
             if (trapped) screen_status = 14;
             if (won) screen_status = 15;
+            if (notice!=13) screen_status=notice;
             if (calibrating) screen_status = 1;
         end
     end
     assign status = screen_status;
     lcd_if panel(
-        .maze(maze), .maze_digits(maze_digits),
+        .walls(walls),.dirty(dirty),
+        .maze(maze), .maze_digits(view_digits),
         .demo(demo), .status(status), .selection(selection), .landed(landed), .scores(scores),
-        .clk(clk), .rst(rst), .mode(mode), .x(x), .y(y),
+        .clk(clk), .rst(rst), .mode(mode), .x(view_x), .y(view_y),
         .ey(earth_y), .my(mars_y), .ly(moon_y),
         .rst_n(lcd_rst_n), .cs_n(lcd_cs_n), .sck(lcd_sck), .mosi(lcd_mosi), .dc(lcd_dc)
     );

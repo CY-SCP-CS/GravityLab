@@ -16,14 +16,14 @@ module tb_phone;
     phone_link #(.DIV(DIV),.BOOT(1600),.TIMEOUT(25000),.EXPIRE(30000)) dut(
         clk,rst,rx,tx,active,remote,ax,ay,1'b0,1'b0,phone,demo,1'b0,1'b0,
         test_status,9'd301,8'd120,gx,gy,-20'sd384,20'sd768,
-        8'd192,8'd150,8'd90,24'hf7a365,2'd1,3'd3,test_maze,32'h01204628);
+        8'd192,8'd150,8'd90,24'hf7a365,2'd1,3'd3,test_maze,32'h01204628,64'd0,8'd0,);
     // 同一条 RX 也送入真实整机。仅缩短等待时间与仿真步长。
     tri1 scl,sda;
     wire [3:0] rows;
     wire [7:0] lights;
     wire bl,rn,cs,ck,mosi,dc,ss,sd,sr,board_tx;
     Course_work_26 #(.STEP_CYCLES(40)) board(
-        clk,!rst,4'd0,4'hf,rows,scl,sda,lights,bl,rn,cs,ck,mosi,dc,ss,sd,sr,rx,board_tx);
+        clk,!rst,4'd0,4'hf,rows,scl,sda,lights,bl,rn,cs,ck,mosi,dc,ss,sd,sr,rx,board_tx,1'b1,1'b1,1'b1,,,,);
     defparam board.wireless.DIV=10;
     defparam board.wireless.BOOT=1600;
     defparam board.wireless.EXPIRE=30000;
@@ -168,6 +168,15 @@ module tb_phone;
         send_text("+IPD,2,7:");
         send_frame(56'ha55a0918000020);
         check(board.selection==1 && board.maze);
+        send_text("+IPD,2,7:");
+        send_frame(56'ha55a0b3500003f);
+        check(board.playback==1);
+        send_text("+IPD,2,7:");
+        send_frame(56'ha55a0c37000042);
+        check(board.playback==0);
+        send_text("+IPD,2,7:");
+        send_frame(56'ha55a0d3e00004a);
+        check(board.mute);
         send_text("+IPD,2,7:");
         send_frame(56'ha55a0a1400001d);
         check(!board.mode && !board.maze && board.status==12);

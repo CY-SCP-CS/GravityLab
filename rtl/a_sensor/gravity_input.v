@@ -12,7 +12,11 @@ module gravity_input #(
     output signed [19:0] gx, gy,
     output sensor_valid,
     output signed [15:0] raw_x, raw_y, raw_z,
-    output raw_valid
+    output raw_valid,
+    input mem_req,mem_write,
+    input [7:0] mem_addr,mem_out,
+    output mem_done,mem_error,
+    output [7:0] mem_in
 );
     wire signed [15:0] bx, by;
     wire signed [19:0] filtered_x, filtered_y;
@@ -21,6 +25,8 @@ module gravity_input #(
 
     accel_if #(.CLK_HZ(CLK_HZ), .I2C_HZ(I2C_HZ), .ADDR(ADDR)) sensor(
         .clk(clk), .rst_n(rst_n), .scl(scl), .sda(sda),
+        .mem_req(mem_req), .mem_write(mem_write), .mem_addr(mem_addr), .mem_out(mem_out),
+        .mem_done(mem_done), .mem_error(mem_error), .mem_in(mem_in),
         .raw_x(raw_x), .raw_y(raw_y), .raw_z(raw_z), .raw_valid(raw_valid),
         .ready(ready), .fault(fault)
     );
