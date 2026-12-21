@@ -1,0 +1,260 @@
+package cn.gravitylab.step;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
+import android.view.View;
+import java.util.Locale;
+
+// 画面只使用 FPGA 的结果。未连接时单独显示手机水平仪。
+final class LabPanel extends View {
+    static final int BG=0xff081321, PANEL=0xff102136, EDGE=0xff25435c,
+        SOFT=0xffabc3da, WHITE=0xfff4faff, MINT=0xff38f2cd,
+        BLUE=0xff70beff, ORANGE=0xffffa060, LILAC=0xffc2aaff;
+    private static final int[] COLORS={MINT,ORANGE,LILAC};
+    static final String[] NAMES={"地球","火星","月球"};
+    private static final String[] G={"100%","38%","17%"};
+    private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path=new Path();
+    private final Board[] past=new Board[100];
+    private int head,count,phoneX,phoneY;
+    private Board board;
+    private boolean hasTilt;
+
+    LabPanel(Context c) {
+        super(c);
+        setContentDescription("重力实验画面");
+    }
+
+    void reading(int x,int y,boolean available) {
+        phoneX=x;
+        phoneY=y;
+        hasTilt=available;
+        if (board==null) invalidate();
+    }
+
+    void present(Board next) {
+        if (next==null || board==null || board.trial!=next.trial || board.maze!=next.maze ||
+            board.phone!=next.phone || board.demo!=next.demo ||
+            (next.status==6 && board.status!=6)) count=0;
+        board=next;
+        if (next!=null) {
+            past[head]=next;
+            head=(head+1)%past.length;
+            count=Math.min(count+1,past.length);
+        }
+        invalidate();
+    }
+
+    @Override protected void onMeasure(int w,int h) {
+        int width=MeasureSpec.getSize(w);
+        setMeasuredDimension(width,Math.round(width*364f/340f));
+    }
+
+    private void text(Canvas c,String s,float x,float y,int size,int color,Paint.Align align) {
+        ink.setStyle(Paint.Style.FILL);
+        ink.setColor(color);
+        ink.setTypeface(Typeface.DEFAULT_BOLD);
+        ink.setTextAlign(align);
+        ink.setTextSize(size);
+        c.drawText(s,x,y,ink);
+    }
+    private void mid(Canvas c,String s,float x,float y,int size,int color) {
+        text(c,s,x,y,size,color,Paint.Align.CENTER);
+    }
+    private void line(Canvas c,float x,float y,float u,float v,int color,float w) {
+        ink.setStrokeWidth(w);
+        ink.setColor(color);
+        c.drawLine(x,y,u,v,ink);
+    }
+    private void box(Canvas c,float l,float t,float r,float b,int color) {
+        ink.setStyle(Paint.Style.FILL);
+        ink.setColor(color);
+        c.drawRoundRect(l,t,r,b,10,10,ink);
+    }
+    private void dot(Canvas c,float x,float y,float r,int color) {
+        ink.setStyle(Paint.Style.FILL);
+        ink.setColor(color);
+        c.drawCircle(x,y,r,ink);
+    }
+    private void ball(Canvas c,float x,float y,int color) {
+        dot(c,x,y,15,(color&0xffffff)|0x22000000);
+        dot(c,x,y,8,color);
+        dot(c,x-2.5f,y-3,2.2f,WHITE);
+    }
+    @Override protected void onDraw(Canvas c) {
+        super.onDraw(c);
+        c.save();
+        float scale=getWidth()/340f;
+        c.scale(scale,scale);
+        box(c,0,0,340,364,PANEL);
+        if (board==null) level(c);
+        else if (board.maze) challenge(c);
+        else if (board.trial) experiment(c);
+        else live(c);
+        c.restore();
+    }
+
+    private void level(Canvas c) {
+        text(c,"手机水平仪",16,28,16,WHITE,Paint.Align.LEFT);
+        text(c,"本机预览",324,27,12,ORANGE,Paint.Align.RIGHT);
+        box(c,10,42,330,282,BG);
+        for (int r=25;r<=100;r+=25) {
+            ink.setStyle(Paint.Style.STROKE);
+            ink.setStrokeWidth(1);
+            ink.setColor(EDGE);
+            c.drawCircle(170,162,r,ink);
+        }
+        line(c,38,162,302,162,EDGE,1);
+        line(c,170,52,170,272,EDGE,1);
+        if (hasTilt) {
+            float x=170+phoneX*1.54f, y=162+phoneY*1.54f;
+            line(c,170,162,x,y,BLUE,2);
+            ball(c,x,y,MINT);
+            mid(c,"X   "+phoneX+"                 Y   "+phoneY,170,315,18,MINT);
+            mid(c,"向右或向下压低手机，检查小球方向",170,343,13,SOFT);
+        } else {
+            mid(c,"等待手机传感器",170,315,16,WHITE);
+            mid(c,"没有传感器也能查看开发板数据",170,343,13,SOFT);
+        }
+    }
+
+    private Board ago(int n) { return past[(head-1-n+past.length)%past.length]; }
+
+    private void graph(Canvas c,boolean horizontal,int color) {
+        if (count<2) return;
+        path.reset();
+        for (int i=0;i<count;i++) {
+            Board b=ago(i);
+            int a=b.ay;
+            if (horizontal) a=b.ax;
+            float x=325-i*3.13f;
+            float y=333-Math.max(-64,Math.min(64,a))*0.31f;
+            if (i==0) path.moveTo(x,y);
+            else path.lineTo(x,y);
+        }
+        ink.setStyle(Paint.Style.STROKE);
+        ink.setStrokeWidth(1.6f);
+        ink.setColor(color);
+        c.drawPath(path,ink);
+    }
+
+    private void live(Canvas c) {
+        text(c,"实时运动",14,24,16,WHITE,Paint.Align.LEFT);
+        text(c,"X  "+board.x+"     Y  "+board.y,326,24,14,MINT,Paint.Align.RIGHT);
+        box(c,10,35,330,275,BG);
+        for(int i=30;i<330;i+=20) for(int j=55;j<275;j+=20) dot(c,i,j,1,EDGE);
+        line(c,10,155,330,155,EDGE,1);
+        line(c,170,35,170,275,EDGE,1);
+        c.save();
+        c.clipRect(10,35,330,275);
+        for(int i=Math.min(32,count-1);i>0;i--) {
+            Board a=ago(i), b=ago(i-1);
+            if (Math.abs(a.x-b.x)>60 || Math.abs(a.y-b.y)>60) continue;
+            int color=(MINT&0xffffff)|((205-i*6)<<24);
+            line(c,10+a.x,35+a.y,10+b.x,35+b.y,color,3);
+        }
+        ball(c,10+board.x,35+board.y,MINT);
+        c.restore();
+        String speed=String.format(Locale.US,"速度 %.2f px/步",Math.hypot(board.vx,board.vy)/256);
+        text(c,speed,14,298,12,WHITE,Paint.Align.LEFT);
+        text(c,"加速度",151,298,11,SOFT,Paint.Align.LEFT);
+        text(c,"X "+board.ax,206,298,12,MINT,Paint.Align.LEFT);
+        text(c,"Y "+board.ay,275,298,12,BLUE,Paint.Align.LEFT);
+        line(c,14,333,326,333,EDGE,1);
+        graph(c,true,MINT);
+        graph(c,false,BLUE);
+    }
+
+    // 地图按 1:1 坐标绘制。时间、碰撞数与球心都来自 FPGA。
+    private void challenge(Canvas c) {
+        int color=BLUE;
+        if (board.status==14) color=0xffff6578;
+        if (board.status==15) color=MINT;
+        text(c,"迷宫  /  第 "+(board.selection+1)+" 关",15,28,17,WHITE,Paint.Align.LEFT);
+        text(c,Board.STATE[board.status],325,27,14,color,Paint.Align.RIGHT);
+        String[] map=MazeMaps.LEVELS[board.selection];
+        box(c,10,44,330,236,BG);
+        for (int row=0;row<6;row++) {
+            for (int col=0;col<10;col++) {
+                int x=10+32*col, y=44+32*row;
+                drawTile(c,map[row].charAt(col),x,y);
+            }
+        }
+        c.save();
+        c.clipRect(10,44,330,236);
+        ball(c,10+board.x,20+board.y,MINT);
+        c.restore();
+        box(c,10,248,165,318,BG);
+        box(c,175,248,330,318,BG);
+        mid(c,"挑战用时",87,269,12,SOFT);
+        mid(c,"碰撞次数",252,269,12,SOFT);
+        mid(c,String.format(Locale.US,"%.2f s",board.centiseconds/100f),87,300,22,MINT);
+        mid(c,Integer.toString(board.impacts),252,300,22,WHITE);
+        mid(c,"■  起点",55,345,13,BLUE);
+        mid(c,"×  陷阱",170,345,13,0xffff6578);
+        mid(c,"▦  终点",285,345,13,MINT);
+    }
+
+    private void drawTile(Canvas c,char tile,int x,int y) {
+        switch (tile) {
+            case '#':
+                ink.setColor(0xff1c4054);
+                ink.setStyle(Paint.Style.FILL);
+                c.drawRoundRect(x+1,y+1,x+31,y+30,3,3,ink);
+                line(c,x+4,y+2,x+28,y+2,0xff487590,1.5f);
+                dot(c,x+6,y+6,1,0xff7494ac);
+                break;
+            case 'S':
+                box(c,x+2,y+2,x+30,y+30,0xff133957);
+                ink.setColor(BLUE);
+                ink.setStyle(Paint.Style.STROKE);
+                ink.setStrokeWidth(1.4f);
+                c.drawRoundRect(x+3,y+3,x+29,y+29,6,6,ink);
+                break;
+            case '!':
+                box(c,x+5,y+5,x+27,y+27,0xff551d31);
+                line(c,x+8,y+8,x+24,y+24,0xffff6378,3);
+                line(c,x+8,y+24,x+24,y+8,0xffff6378,3);
+                break;
+            case 'G':
+                box(c,x,y,x+32,y+32,0xff104339);
+                ink.setStyle(Paint.Style.FILL);
+                ink.setColor(MINT);
+                for (int i=0;i<5;i++) for (int j=0;j<5;j++) {
+                    if ((i+j)%2==0) c.drawRect(x+6+i*4,y+6+j*4,x+10+i*4,y+10+j*4,ink);
+                }
+                break;
+            default: dot(c,x+16,y+16,1,EDGE);
+        }
+    }
+
+    private void experiment(Canvas c) {
+        text(c,"三球落体",15,27,16,WHITE,Paint.Align.LEFT);
+        text(c,Board.STATE[board.status],325,27,13,MINT,Paint.Align.RIGHT);
+        for (int i=0;i<3;i++) {
+            int x=170+(1-i)*108;
+            int color=COLORS[i];
+            box(c,x-49,42,x+49,303,BG);
+            if (i==board.selection) line(c,x-38,43,x+38,43,color,3);
+            mid(c,NAMES[i],x,71,16,color);
+            mid(c,G[i],x,92,12,SOFT);
+            line(c,x,112,x,247,EDGE,1);
+            for (int n=0;n<=8;n++) {
+                float yy=112+n*17;
+                line(c,x-34,yy,x-30,yy,EDGE,1);
+                line(c,x+30,yy,x+34,yy,EDGE,1);
+            }
+            line(c,x-30,257,x+30,257,color,1);
+            ball(c,x,112+(board.height[i]-80)*136f/112,color);
+            String result="—";
+            if ((board.landed&(1<<i))!=0)
+                result=String.format(Locale.US,"%.2f s",board.steps[i]/100f);
+            mid(c,result,x,287,17,color);
+        }
+        mid(c,"数码管当前显示  ·  "+NAMES[board.selection],170,331,14,WHITE);
+        mid(c,"固定重力实验不受手机倾斜影响",170,351,11,SOFT);
+    }
+}

@@ -1,0 +1,65 @@
+package cn.gravitylab.step;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+// 把 Questa 独立采到的串口回包送进应用实际使用的协议类。
+public final class SelfTest {
+    public static void main(String[] args) throws Exception {
+        List<String> lines=Files.readAllLines(Paths.get(args[0]));
+        byte[] p=new byte[lines.size()];
+        for(int i=0;i<p.length;i++) p[i]=(byte)Integer.parseInt(lines.get(i).trim(),16);
+        byte[] cmd=Board.command(1,4,true,-32,16);
+        byte[] expected={(byte)165,90,1,20,-32,16,4};
+        if (!Arrays.equals(cmd,expected)) throw new AssertionError("request");
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        InputStream chunks=new ByteArrayInputStream(p) {
+            public synchronized int read(byte[] b,int offset,int len) {
+                return super.read(b,offset,Math.min(2,len));
+            }
+        };
+        Board b=Board.exchange(new DataInputStream(chunks),out,cmd);
+        if (!Arrays.equals(out.toByteArray(),expected) || !b.phone || b.status!=12 ||
+            b.x!=301 || b.y!=120 || b.ax!=-32 || b.ay!=16 || b.vx!=-384 || b.vy!=768 ||
+            b.selection!=1 || b.landed!=3 || !Arrays.equals(b.steps,new int[]{101,163,247}) ||
+            !Arrays.equals(b.height,new int[]{192,150,90})) throw new AssertionError("reply");
+        for (int i=0;i<p.length;i++) {
+            p[i]^=1;
+            try {
+                Board.exchange(new DataInputStream(new ByteArrayInputStream(p)),out,cmd);
+                throw new AssertionError("bad data");
+            } catch (IOException good) { }
+            p[i]^=1;
+        }
+        List<String> record=Files.readAllLines(Paths.get(args[0]).resolveSibling("maze_frame.hex"));
+        for(int i=0;i<22;i++) p[i]=(byte)Integer.parseInt(record.get(i).trim(),16);
+        Board maze=Board.exchange(new DataInputStream(new ByteArrayInputStream(p)),out,cmd);
+        if(!maze.maze || maze.trial || maze.status!=15 || maze.selection!=1 ||
+            maze.centiseconds!=4628 || maze.impacts!=12) throw new AssertionError("maze");
+        for(String[] rows:MazeMaps.LEVELS) {
+            if(rows.length!=6 || rows[0].charAt(0)!='S' || rows[5].charAt(9)!='G')
+                throw new AssertionError("map");
+            for (String row:rows) if(row.length()!=10) throw new AssertionError("width");
+        }
+        Tilt t=new Tilt();
+        t.sample(-4.903325f,9.81f,0,0,false,1000000000L);
+        if(t.ax!=32 || t.ay!=64) throw new AssertionError("portrait");
+        t=new Tilt();
+        t.sample(9.81f,0,0,1,true,1000000000L);
+        if(t.ax!=0 || t.ay!=64) throw new AssertionError("rotation");
+        t=new Tilt();
+        t.sample(0.15f,-0.2f,0,0,false,1000000000L);
+        if(t.ax!=0 || t.ay!=0) throw new AssertionError("dead zone");
+        t=new Tilt();
+        t.sample(0,0,9.81f,0,false,1000000000L);
+        t.gyro(0,2,0,1000000000L);
+        t.gyro(0,2,0,1050000000L);
+        t.sample(0,0,9.81f,0,false,1050000000L);
+        if(t.ax<5 || t.ay!=0) throw new AssertionError("gyro direction");
+        for(int i=0;i<100;i++) t.sample(0,0,9.81f,0,false,1070000000L+20000000L*i);
+        if(t.ax!=0 || t.ay!=0) throw new AssertionError("drift");
+        System.out.println("PASS Android command, UART snapshot, split reads, 22 damaged frames, tilt, gyro, drift correction, maze telemetry and maps");
+    }
+}
+

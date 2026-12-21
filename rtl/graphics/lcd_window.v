@@ -1,0 +1,198 @@
+`timescale 1ns/1ps
+// 轮询各个独立区域。只有真正发送的区域才能更新其快照。
+// 0、1、2 刷球；3 状态；4 坐标或当前星球；5 按键；6 落地时间。
+module lcd_window(
+    input clk, rst, poll, mode, demo, maze,
+    input [31:0] maze_digits,
+    input [8:0] x, px,
+    input [7:0] y, ey, my, ly, py,
+    input [3:0] status,
+    input [1:0] selection,
+    input [2:0] landed,
+    input [23:0] scores,
+    output reg refresh,
+    output reg [8:0] left, right,
+    output reg [7:0] top, bottom,
+    output [15:0] rgb
+);
+    reg old_maze;
+    reg [31:0] old_digits;
+    reg first, old_mode, old_demo, old_restart;
+    wire restart_label = mode && status>=9;
+    reg [2:0] lane;
+    reg [3:0] old_status;
+    reg [1:0] old_selection;
+    reg [2:0] old_landed;
+    reg [23:0] old_scores;
+    reg [8:0] old_x, coord_x;
+    reg [7:0] old_y, old_earth, old_mars, old_moon, coord_y;
+
+    // 保留原来的物理坐标和计时，仅把画面高度缩到文字栏之间。
+    wire [15:0] scaled = (y-8'd8)*16'd155;
+    reg [7:0] screen_y;
+    always @* begin
+        screen_y=8'd40 + scaled[15:8];
+        if (maze) screen_y=y;
+    end
+    function [7:0] trial_y;
+        input [7:0] physical;
+        reg [15:0] delta;
+        begin
+            delta = (physical-8'd80)*16'd146;
+            trial_y = 8'd81 + delta[15:8];
+        end
+    endfunction
+    wire [7:0] earth=trial_y(ey), mars=trial_y(my), moon=trial_y(ly);
+    wire full = first || mode!=old_mode || maze!=old_maze || (maze && selection!=old_selection);
+    reg [8:0] from_x, to_x;
+    reg [7:0] from_y, to_y;
+    always @* begin
+        from_x = old_x;
+        to_x = x;
+        from_y = old_y;
+        to_y = screen_y;
+        if (mode) begin
+            case(lane)
+                0: begin from_x=264; from_y=old_earth; to_y=earth; end
+                1: begin from_x=160; from_y=old_mars; to_y=mars; end
+                default: begin from_x=56; from_y=old_moon; to_y=moon; end
+            endcase
+            to_x = from_x;
+        end
+    end
+
+    always @* begin
+        left=0;
+        right=319;
+        top=0;
+        bottom=239;
+        refresh=full;
+        if (!full) begin
+            case(lane)
+                0,1,2: begin
+                    refresh=(mode || lane==0) && (from_x!=to_x || from_y!=to_y);
+                    if (from_x<to_x) begin
+                        left=from_x-9'd8;
+                        right=to_x+9'd8;
+                    end else begin
+                        left=to_x-9'd8;
+                        right=from_x+9'd8;
+                    end
+                    if (from_y<to_y) begin
+                        top=from_y-8'd8;
+                        bottom=to_y+8'd8;
+                    end else begin
+                        top=to_y-8'd8;
+                        bottom=from_y+8'd8;
+                    end
+                end
+                3: begin
+                    refresh=status!=old_status;
+                    left=192;
+                    bottom=31;
+                    if (maze) begin
+                        refresh=refresh || maze_digits!=old_digits;
+                        left=0;
+                        bottom=23;
+                    end
+                end
+                4: begin
+                    if (maze) refresh=0;
+                    else if (mode) refresh=selection!=old_selection;
+                    else refresh=x!=coord_x || y!=coord_y;
+                    if (mode) begin
+                        top=184;
+                        bottom=207;
+                        right=159;
+                    end else begin
+                        top=188;
+                        bottom=203;
+                        left=32;
+                        right=135;
+                    end
+                end
+                5: begin
+                    if (mode) refresh=restart_label!=old_restart;
+                    else refresh=demo!=old_demo;
+                    top=208;
+                    right=111;
+                    if (maze) begin
+                        top=216;
+                        right=79;
+                    end
+                end
+                6: begin
+                    refresh=mode && landed!=old_landed;
+                    top=160;
+                    bottom=175;
+                end
+                default: refresh=0;
+            endcase
+        end
+    end
+
+    // 刷新期间不修改图层，避免同一个窗口出现两个不同时间的球心。
+    always @(posedge clk) begin
+        if (rst) begin
+            first<=1;
+            lane<=0;
+            old_mode<=0;
+            old_maze<=0;
+            old_digits<=0;
+            old_demo<=0;
+            old_restart<=0;
+            old_status<=0;
+            old_selection<=0;
+            old_landed<=0;
+            old_scores<=0;
+            old_x<=0;
+            old_y<=0;
+            old_earth<=0;
+            old_mars<=0;
+            old_moon<=0;
+            coord_x<=0;
+            coord_y<=0;
+        end else if (poll) begin
+            if (lane==6 || full) lane<=0;
+            else lane<=lane+1'b1;
+            if (refresh) begin
+                first<=0;
+                old_mode<=mode;
+                old_maze<=maze;
+                if (full || lane==0) begin
+                    old_x<=x;
+                    old_y<=screen_y;
+                    old_earth<=earth;
+                end
+                if (full || lane==1) old_mars<=mars;
+                if (full || lane==2) old_moon<=moon;
+                if (full || lane==3) begin
+                    old_status<=status;
+                    old_digits<=maze_digits;
+                end
+                if (full || lane==4) begin
+                    coord_x<=x;
+                    coord_y<=y;
+                    old_selection<=selection;
+                end
+                if (full || lane==5) begin
+                    old_demo<=demo;
+                    old_restart<=restart_label;
+                end
+                if (full || lane==6) begin
+                    old_landed<=landed;
+                    old_scores<=scores;
+                end
+            end
+        end
+    end
+
+    scene_renderer scene(
+        .maze(old_maze), .maze_digits(old_digits),
+        .clk(clk), .mode(old_mode), .demo(old_demo), .restart_label(old_restart), .px(px), .py(py),
+        .ball_x(old_x), .ball_y(old_y), .earth_y(old_earth),
+        .mars_y(old_mars), .moon_y(old_moon), .coord_x(coord_x), .coord_y(coord_y),
+        .status(old_status), .landed(old_landed), .scores(old_scores),
+        .selection(old_selection), .rgb(rgb)
+    );
+endmodule

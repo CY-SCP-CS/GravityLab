@@ -1,0 +1,260 @@
+package cn.gravitylab.step;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.hardware.*;
+import android.net.ConnectivityManager;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.view.*;
+import android.widget.*;
+import static cn.gravitylab.step.LabPanel.*;
+
+public final class MainActivity extends Activity implements SensorEventListener, Channel.Listener {
+    private LinearLayout root;
+    private TextView link, state, note;
+    private Button connect, control, wifi;
+    private final Button[] keys = new Button[4];
+    private LabPanel panel;
+    private SensorManager sensors;
+    private Sensor sensor,gyro;
+    private boolean fallback,gyroReady,lastArmed,lastAvailable;
+    private Tilt tilt;
+    private long lastSample;
+    private Channel channel;
+    private Board board;
+    private static final int WRAP=-2, FILL=-1;
+
+    private int dp(int value) {
+        return Math.round(value*getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout row(int gap) {
+        LinearLayout line=new LinearLayout(this);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(FILL,WRAP);
+        p.topMargin=dp(gap);
+        root.addView(line,p);
+        return line;
+    }
+    private TextView label(LinearLayout line,String value,int size,int color,float weight) {
+        TextView t=new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setIncludeFontPadding(false);
+        line.addView(t,new LinearLayout.LayoutParams(0,WRAP,weight));
+        return t;
+    }
+    private void paint(Button b,int color,int fg) {
+        if (Integer.valueOf(color).equals(b.getTag())) return;
+        b.setTag(color);
+        GradientDrawable shape=new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(12));
+        b.setBackground(shape);
+        b.setTextColor(fg);
+    }
+    private Button button(LinearLayout line,String name,final int key) {
+        Button b=new Button(this);
+        b.setText(name);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setPadding(dp(2),dp(7),dp(2),dp(7));
+        b.setMinHeight(dp(50));
+        paint(b,EDGE,WHITE);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,WRAP,1);
+        if (line.getChildCount()>0) p.leftMargin=dp(7);
+        line.addView(b,p);
+        b.setOnClickListener(new View.OnClickListener(){
+            @Override public void onClick(View v) { action(key); }
+        });
+        return b;
+    }
+    private void action(int key) {
+        if (key==-1) {
+            startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
+        } else if (key==-2) {
+            if (channel==null) {
+                channel=new Channel((ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE),this);
+                render(null,"正在连接…");
+                channel.start();
+            } else disconnect();
+        } else if (channel!=null && board!=null) {
+            if (key==0) {
+                boolean armed=channel.toggle();
+                if (armed) toast("保持自然握姿，按 K1 校准");
+                else toast("已关闭手机倾斜");
+            } else {
+                channel.press(key);
+                if (key==1 && board.phone) toast("已发送手机调平指令");
+            }
+        }
+    }
+    private void toast(String s) { Toast.makeText(this,s,Toast.LENGTH_SHORT).show(); }
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        sensors=(SensorManager)getSystemService(SENSOR_SERVICE);
+        gyro=sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+        sensor=sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+        if (sensor==null) {
+            sensor=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            fallback=true;
+        }
+        ScrollView scroll=new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        scroll.setFillViewport(true);
+        scroll.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener(){
+            @Override public WindowInsets onApplyWindowInsets(View v,WindowInsets w) {
+                if (android.os.Build.VERSION.SDK_INT>=35)
+                    v.setPadding(w.getSystemWindowInsetLeft(),w.getSystemWindowInsetTop(),
+                                 w.getSystemWindowInsetRight(),w.getSystemWindowInsetBottom());
+                return w;
+            }
+        });
+        root=new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16),dp(18),dp(16),dp(24));
+        scroll.addView(root,new ScrollView.LayoutParams(FILL,WRAP));
+        LinearLayout title=row(0);
+        label(title,"GravityLab",23,WHITE,1).setTypeface(Typeface.DEFAULT_BOLD);
+        link=label(title,"",13,MINT,1.12f);
+        link.setGravity(Gravity.END);
+        state=label(row(7),"",14,SOFT,1);
+        panel=new LabPanel(this);
+        LinearLayout.LayoutParams box=new LinearLayout.LayoutParams(FILL,WRAP);
+        box.topMargin=dp(14);
+        root.addView(panel,box);
+        control=button(row(13),"开启手机倾斜",0);
+        LinearLayout pad=row(9);
+        for (int i=0;i<4;i++) keys[i]=button(pad,"",1<<i);
+        note=label(row(14),"",13,SOFT,1);
+        note.setLineSpacing(dp(3),1);
+        LinearLayout options=row(12);
+        wifi=button(options,"Wi-Fi 设置",-1);
+        connect=button(options,"连接开发板",-2);
+        setContentView(scroll);
+        render(null,"未连接");
+    }
+
+    private void enable(Button b,boolean enabled) {
+        b.setEnabled(enabled);
+        if (enabled) b.setAlpha(1f);
+        else b.setAlpha(0.42f);
+    }
+    private void render(Board b,String info) {
+        boolean same=board!=null && b!=null && board.flags==b.flags && board.status==b.status;
+        board=b;
+        panel.present(b);
+        boolean online=b!=null;
+        boolean trial=online && b.trial;
+        boolean hasSample=lastSample>0 && SystemClock.elapsedRealtime()-lastSample<350;
+        boolean armed=channel!=null && channel.enabled();
+        if (channel==null) connect.setText("连接开发板");
+        else connect.setText("断开连接");
+        if (!online) {
+            link.setText(info);
+            link.setTextColor(ORANGE);
+            state.setText("先连热点，再点下方「连接开发板」");
+            note.setText("① 在 Wi-Fi 设置中选择 GravityLab-08\n② 输入 GL8n7Q4m29，选择保持连接\n③ 返回应用，连接开发板后可开启手机倾斜");
+            paint(connect,MINT,BG);
+        } else {
+            link.setText("● 已连接   "+info);
+            link.setTextColor(MINT);
+            // 仅数据更新时只重绘画布和延迟，避免每帧重建按键。
+            if (same && lastArmed==armed && lastAvailable==hasSample) return;
+            lastArmed=armed;
+            lastAvailable=hasSample;
+            String source="板载传感器";
+            if (b.offline) source="板载传感器离线";
+            if (b.phone) source="手机倾斜";
+            if (b.phone && gyroReady) source="手机倾斜 · 陀螺仪";
+            if (b.demo) source="SW4 拨码";
+            state.setText(source+"   /   "+Board.STATE[b.status]);
+            paint(connect,EDGE,WHITE);
+            if (trial) note.setText("K2 同时释放三球，K4 切换数码管显示。\nK3 进入迷宫挑战。");
+            else if (b.maze && b.status==15) note.setText("通关！成绩已锁定。按 K4 挑战下一关，按 K2 重来。");
+            else if (b.maze && b.status==14) note.setText("踩中陷阱，已回到起点。时间和碰撞次数保留。");
+            else if (b.maze && b.demo) note.setText("SW3 换轴，SW1 正向，SW2 负向。关闭 SW4 可用手机。");
+            else if (b.maze) note.setText("从蓝色起点滚到绿色方格旗，避开红叉。\nK1 调平后重新计时，K3 返回实时模式。");
+            else if (b.demo) note.setText("SW4 正在接管运动。关闭 SW4 后可用手机倾斜。");
+            else if (armed) note.setText("自然握住手机，按 K1 设定水平零点。\n向右或向下压低手机，观察小球与加速度变化。");
+            else if (!hasSample) note.setText("暂未收到手机传感器读数，仍可查看开发板和操作按键。");
+            else note.setText("当前使用底板输入。开启手机倾斜后按 K1 调平。\n曲线显示最近 100 次采样，青色为 X，蓝色为 Y。");
+        }
+        if (armed) control.setText("关闭手机倾斜");
+        else control.setText("开启手机倾斜");
+        if (armed) paint(control,BLUE,BG);
+        else paint(control,MINT,BG);
+        enable(control,online && !b.demo && !b.calibrating && (armed || (!trial && hasSample)));
+        String one="校准",two="回中",three="实验",four="—";
+        if (trial) {
+            one="—";
+            two="起跑";
+            if (b.started) two="重跑";
+            three="迷宫";
+            four="选星球";
+        } else if (online && b.phone) one="调平";
+        else if (online && b.demo) one="—";
+        if (online && b.maze) {
+            two="重来";
+            three="实时";
+            four="换关";
+        }
+        String[] text={one,two,three,four};
+        for (int i=0;i<4;i++) {
+            keys[i].setText("K"+(i+1)+"\n"+text[i]);
+            enable(keys[i],online && !b.calibrating && !"—".equals(text[i]));
+        }
+    }
+
+    @Override public void show(final Channel sender,final Board frame,final String info) {
+        runOnUiThread(new Runnable(){
+            @Override public void run() {
+                if (channel==sender) render(frame,info);
+            }
+        });
+    }
+    private void disconnect() {
+        if (channel!=null) channel.stopLink();
+        channel=null;
+        render(null,"未连接");
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        tilt=new Tilt();
+        lastSample=0;
+        panel.reading(0,0,false);
+        gyroReady=gyro!=null && sensor!=null && sensors.registerListener(this,gyro,SensorManager.SENSOR_DELAY_GAME);
+        if (sensor!=null) sensors.registerListener(this,sensor,SensorManager.SENSOR_DELAY_GAME);
+    }
+    @Override protected void onPause() {
+        sensors.unregisterListener(this);
+        disconnect();
+        super.onPause();
+    }
+    @Override public void onAccuracyChanged(Sensor s,int accuracy) { }
+    @Override public void onSensorChanged(SensorEvent e) {
+        if (e.sensor==gyro) {
+            tilt.gyro(e.values[0],e.values[1],e.values[2],e.timestamp);
+            return;
+        }
+        int rotation=getWindowManager().getDefaultDisplay().getRotation();
+        tilt.sample(e.values[0],e.values[1],e.values[2],rotation,fallback,e.timestamp);
+        lastSample=e.timestamp/1000000L;
+        panel.reading(tilt.ax,tilt.ay,true);
+        if (channel!=null) channel.tilt(tilt.ax,tilt.ay,lastSample);
+    }
+}
+
+
