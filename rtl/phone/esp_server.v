@@ -12,7 +12,7 @@ module esp_server #(
     output online
 );
     localparam BOOT_WAIT=0, COMMAND=1, ACK=2, LISTEN=3,
-               PROMPT=4, PACKET=5, SENT=6;
+               PROMPT=4, PACKET=5, SENT=6, FETCH=7;
     reg [2:0] state;
     reg [25:0] timer;
     reg [3:0] command;
@@ -23,7 +23,7 @@ module esp_server #(
     reg pending;
     wire [7:0] ascii;
     assign online = command==10;
-    esp_commands rom(command,client,position,ascii);
+    esp_commands rom(clk,command,client,position,ascii);
 
     always @* begin
         tx_valid = 0;
@@ -52,10 +52,15 @@ module esp_server #(
             case (state)
                 BOOT_WAIT: if (timer==0) begin
                     position <= 55;
-                    state <= COMMAND;
+                    state <= FETCH;
                 end
+                // ROM 同步读：地址更新后一拍再检查当前字节。
+                FETCH: state <= COMMAND;
                 COMMAND: if (ascii==0 || tx_ready) begin
-                    if (position!=0) position <= position-1'b1;
+                    if (position!=0) begin
+                        position <= position-1'b1;
+                        state <= FETCH;
+                    end
                     else if (command==0) begin
                         command <= 1;
                         timer <= BOOT;
@@ -69,7 +74,7 @@ module esp_server #(
                 ACK: begin
                     if (ok || (error && (command==2 || command==3 || command==5))) begin
                         position <= 55;
-                        state <= COMMAND;
+                        state <= FETCH;
                         command <= command+1'b1;
                         if (ok && command==3) command <= 5;
                         if (ok && command==5) command <= 7;
@@ -84,7 +89,7 @@ module esp_server #(
                     pending <= 0;
                     client <= owner;
                     position <= 55;
-                    state <= COMMAND;
+                    state <= FETCH;
                 end
                 PROMPT: begin
                     if (prompt) begin

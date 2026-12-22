@@ -160,16 +160,20 @@ module Course_work_26 #(
         .selection(selection), .landed(phone_flags), .maze(maze), .maze_digits(view_digits)
     );
     reg [3:0] commands;
+    wire [1:0] trial_kind;
     reg [31:0] lcd_digits;
     always @* begin
         commands=actions[7:4];
+        // 实验与迷宫互斥，借用 LCD 专用数据的低两位；不改 ESP 帧。
         lcd_digits=view_digits;
+        if (mode) lcd_digits[1:0]=trial_kind;
         if (sandbox) begin
             commands={1'b0,actions[6],1'b0,actions[4]};
             lcd_digits={rope_enabled,attached && rope_enabled,anchor,7'd0,hud};
         end
     end
     gravitylab_top #(.STEP_CYCLES(STEP_CYCLES)) lab(
+        .next_trial(actions[8]),.trial_kind(trial_kind),
         .anchor(anchor),.anchored(rope_enabled),.tie(actions[5]),.cut(actions[7]),.attached(attached),
         .sandbox(sandbox),.spawn(spawn),.cfg(cfg),.gravity(gravity),
         .addr_a(addr_a),.addr_b(addr_b),.tile_a(tile_a),.tile_b(tile_b),

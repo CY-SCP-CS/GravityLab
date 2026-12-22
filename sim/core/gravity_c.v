@@ -20,7 +20,7 @@ module gravity_c #(
     wire [3:0] keys={mode && press[0],press[2:1],!mode && press[0]};
     gravity_a sensor(.clk(clk),.rst(rst),.sw(sw),.calib_req(req),.gx(gx),.gy(gy),
         .sensor_valid(valid),.calib_busy(busy),.calib_done(done));
-    gravitylab_top #(.STEP_CYCLES(STEP_CYCLES)) lab(
+    gravitylab_top #(.STEP_CYCLES(STEP_CYCLES)) lab(.next_trial(1'b0),.trial_kind(),
         .clk(clk),.rst(rst),.keys(keys),.gx(gx),.gy(gy),.sensor_valid(valid),
         .calib_req(req),.calib_busy(busy),.calib_done(done),.calibrating(calibrating),
         .mode(mode),.selection(selection),.ball_x(x),.ball_y(y),.hit(hit),

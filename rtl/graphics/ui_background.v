@@ -43,7 +43,7 @@ module ui_background(
         end
     endfunction
 
-    // 实时显示 X/Y，实验区显示各自的秒和百分之一秒。未落地用横线。
+    // 实时显示 X/Y，实验区显示各自的秒和百分之一秒。未完成用横线。
     always @* begin
         value = 0;
         place = 0;
@@ -142,10 +142,13 @@ module ui_background(
             address = 12'd2400 + {2'b0,status,py[4:3],!px[6],px[5:3]};
         else if (mode && py>=184 && py<208 && px<160)
             address = 12'd3168 + selection*12'd60 + (row-5'd23)*12'd20 + {6'b0,col};
-        else if (!mode && demo && py>=208)
+        else if (mode && py>=188 && py<204 && col>=22 && col<38) begin
+            line=py[2:0]-3'd4;
+            address=12'd3600+{5'b0,maze_digits[1:0],(py>=196),4'd0}+{6'b0,col}-12'd22;
+        end else if (!mode && demo && py>=208)
             address = 12'd3360 + (row-5'd26)*12'd40 + {6'b0,col};
-        else if (mode && restart_label && py>=208)
-            address = 12'd3600 + (row-5'd26)*12'd40 + {6'b0,col};
+        else if (mode && restart_label && py>=208 && col<10)
+            address = 12'd3944 + (row-5'd26)*12'd10 + {6'b0,col};
         else if (show_digit && mode)
             address = 12'd3552 + {6'b0,digit,py[3],half};
         else if (show_digit) begin

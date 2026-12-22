@@ -14,14 +14,15 @@ module gravitylab_top #(parameter integer STEP_CYCLES=120000)(
     output [1:0] playback,output [7:0] offset,output assisted,impact,
     input sandbox, input [6:0] spawn, input [11:0] cfg, input [2:0] gravity,
     output [6:0] addr_a,addr_b, input [2:0] tile_a,tile_b,
-    input [6:0] anchor, input anchored,tie,cut, output attached
+    input [6:0] anchor, input anchored,tie,cut, output attached,
+    input next_trial, output reg [1:0] trial_kind
 );
     wire reset_ball,start_trial,physics_tick;
     wire signed [19:0] x,y,live_vx,live_vy;
     wire [15:0] earth_steps,mars_steps,moon_steps;
     wire hit_right;
     wire scene_active=maze || sandbox;
-    // K3 在沙箱只返回实时页，不能同时跨入落体实验。
+    // K3 在沙箱只返回实时页，不能同时跨入对比实验。
     wire [3:0] menu_keys={keys[3],keys[2] && !sandbox,keys[1:0]};
     lab_ctrl #(.STEP_CYCLES(STEP_CYCLES)) ctrl(
         .clk(clk),.rst(rst),.keys(menu_keys),.calib_busy(calib_busy),.calib_done(calib_done),
@@ -68,18 +69,24 @@ module gravitylab_top #(parameter integer STEP_CYCLES=120000)(
         .vx(vx[12:0]), .vy(vy[12:0]), .updated_x(updated_x), .updated_y(updated_y),
         .tilted(tilted),.sandbox(sandbox),.fixed_gravity(gravity!=0),.down(down),.box_loss(box_loss)
     );
+    // K9 只切换当前实验并回到待起跑；K3 退出后恢复自由落体。
+    wire change_trial=mode && next_trial && !keys[2];
+    always @(posedge clk) begin
+        if (rst || !mode || keys[2]) trial_kind<=0;
+        else if (change_trial) trial_kind<=trial_kind+1'b1;
+    end
     gravity_b #(.STEP_CYCLES(STEP_CYCLES)) engine(
-        .clk(clk),.rst(rst),.mode(mode),.reset_ball(reset_ball || scene_active),
+        .clk(clk),.rst(rst || change_trial),.mode(mode),.kind(trial_kind),.reset_ball(reset_ball || scene_active),
         .start_trial(start_trial),.physics_tick(physics_tick),
         .updated_x(updated_x), .updated_y(updated_y),
         .x(x),.y(y),.vx(live_vx),.vy(live_vy),.hit(hit),.hit_right(hit_right),
         .earth_y(earth_y),.mars_y(mars_y),.moon_y(moon_y),
         .earth_steps(earth_steps),.mars_steps(mars_steps),.moon_steps(moon_steps),
         .earth_done(landed[0]),.mars_done(landed[1]),.moon_done(landed[2]));
-    // 每组最多 247 步，低 8 位足够。LCD 使用三组实际计数。
+    // 每组最多 254 步，低 8 位足够。LCD 使用三组实际计数。
     assign scores = {moon_steps[7:0],mars_steps[7:0],earth_steps[7:0]};
     always @(posedge clk) begin
-        if (rst || !mode) started <= 0;
+        if (rst || !mode || change_trial) started <= 0;
         else if (start_trial) started <= 1;
     end
 

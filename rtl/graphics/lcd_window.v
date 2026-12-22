@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // 轮询各个独立区域。只有真正发送的区域才能更新其快照。
-// 0、1、2 刷球；3 状态；4 坐标或当前星球；5 按键；6 落地时间。
+// 0、1、2 刷球；3 状态；4 坐标或当前星球；5 按键；6 用时或周期。
 module lcd_window(
     input clk, rst, poll, mode, demo, maze,
     input [31:0] maze_digits,input [63:0] walls,input dirty,
@@ -72,7 +72,9 @@ module lcd_window(
                      (maze_digits[31] && maze_digits[15]!=old_digits[15]));
     wire [8:0] pin_x={old_digits[26:23],5'd16};
     wire [7:0] pin_y={old_digits[29:27],5'd0}+8'd40;
-    assign full = rope_change || redraw || sandbox!=old_sandbox || first || mode!=old_mode || maze!=old_maze || (maze && selection!=old_selection);
+    wire [1:0] trial=maze_digits[1:0];
+    wire new_trial=mode && trial!=old_digits[1:0];
+    assign full = new_trial || rope_change || redraw || sandbox!=old_sandbox || first || mode!=old_mode || maze!=old_maze || (maze && selection!=old_selection);
     reg [8:0] from_x, to_x;
     reg [7:0] from_y, to_y;
     always @* begin
@@ -113,6 +115,13 @@ module lcd_window(
                     end else begin
                         top=to_y-8'd8;
                         bottom=from_y+8'd8;
+                    end
+                    // 水平位移、弹簧和摆线也要擦除。每次仅更新一列器材区。
+                    if (mode && trial!=0) begin
+                        left=from_x-9'd41;
+                        right=from_x+9'd41;
+                        top=68;
+                        bottom=155;
                     end
                     if (sandbox && old_digits[30] && !old_digits[15]) begin
                         if (left>pin_x) left=pin_x;

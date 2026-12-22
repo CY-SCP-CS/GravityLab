@@ -30,19 +30,26 @@ module gravity_filter #(
     wire signed [18:0] sum_y = y + y1 + y2 + y3;
 
     // 1g 约等于 256 个计数。四样本和除以 1024，再乘以 Q8 增益。
-    // 先处理绝对值，再恢复符号，使左右方向的舍入结果对称。
+    // 正负半格均向远离零的方向舍入。
     function signed [19:0] scale;
         input signed [18:0] total;
         reg signed [31:0] magnitude, scaled;
         begin
-            magnitude = total;
-            if (total < 0) magnitude = -total;
-            scaled = (magnitude * GAIN_Q8 + 512) / 1024;
-            if (magnitude <= 4*DEAD) scaled = 0;
-            if (total < 0) scaled = -scaled;
-            if (scaled > 524287) scaled = 524287;
-            if (scaled < -524288) scaled = -524288;
-            scale = scaled[19:0];
+            // 板级增益为 64：有符号除 16，半格向远离零方向舍入。
+            // 四个 17 位差值的和不会溢出 20 位；保留通用增益路径。
+            if (GAIN_Q8==64) begin
+                if (total>=-4*DEAD && total<=4*DEAD) scale=0;
+                else scale=($signed(total) + (total[18] ? 20'sd7 : 20'sd8)) >>> 4;
+            end else begin
+                magnitude = total;
+                if (total < 0) magnitude = -total;
+                scaled = (magnitude * GAIN_Q8 + 512) / 1024;
+                if (magnitude <= 4*DEAD) scaled = 0;
+                if (total < 0) scaled = -scaled;
+                if (scaled > 524287) scaled = 524287;
+                if (scaled < -524288) scaled = -524288;
+                scale = scaled[19:0];
+            end
         end
     endfunction
 

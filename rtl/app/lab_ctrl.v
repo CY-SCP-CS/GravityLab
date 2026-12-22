@@ -36,7 +36,7 @@ module lab_ctrl #(parameter integer STEP_CYCLES=120000)(
             maze <= 0;
             selection <= 0;
         end else if (change_mode) begin
-            // mode 专指落体实验。两个标志均为零时是实时模式。
+            // mode 专指三星球实验。两个标志均为零时是实时模式。
             mode <= !mode && !maze;
             maze <= mode;
             selection <= 0;

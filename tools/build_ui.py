@@ -162,6 +162,7 @@ record(0)
 
 canvas(320,240)
 heading('实验')
+d.rectangle((168,188,315,205),panel)
 planets=[('月球','17%',lilac),('火星','38%',orange),('地球','100%',mint)]
 for i,(name,pct,c) in enumerate(planets):
     x=56+i*104
@@ -178,7 +179,8 @@ for i,(name,pct,c) in enumerate(planets):
     d.line((x-14,153,x+14,153),c)
     d.rectangle((x-14,171,x-12,173),white)
     label(x+28,169,'s',c,14,en)
-footer([('K2','起跑',mint),('K3','迷宫',blue),('K4','选星球',gold)])
+trial_keys=[('K2','起跑',mint),('K3','迷宫',blue),('K4','选星',gold),('K9','换项',lilac)]
+footer(trial_keys)
 record(1200)
 states=[('传感器正常',mint),('正在校准',gold),('校准成功',mint),('传感器异常',red),
         ('校准超时',red),('拨码模拟',blue),('已回中',mint),('已复位',blue),
@@ -201,8 +203,16 @@ canvas(320,32)
 buttons([('SW3','换轴',mint),('K2','回中',blue),('K3','实验',gold),('K9','沙箱',lilac)])
 record(3360)
 canvas(320,32)
-buttons([('K2','重跑',mint),('K3','迷宫',blue),('K4','选星球',gold)])
-record(3600)
+buttons([('K2','重跑',mint)]+trial_keys[1:])
+im=im.crop((0,0,80,32))
+record(3944)
+for i,text in enumerate(('自由落体 · 用时','弹簧振子 · 周期','45° 斜面 · 用时','单摆 · 周期')):
+    canvas(128,16,panel)
+    # 单色实心字与 HUD 同风格，避免为四个实验新增抗锯齿字典页。
+    face=font(bold,14)
+    l,t,r,b=face.getbbox(text)
+    d.text((64-(l+r)//2,8-(t+b)//2),text,gold,font=face)
+    record(3600+32*i)
 for i,c in enumerate('0123456789-'):
     canvas(8,16,panel)
     label(4,8,c,white,14,mono)
@@ -253,3 +263,29 @@ with (assets/'palette.hex').open('w', encoding='ascii', newline='\n') as f:
         r,g,b=bytes.fromhex(c)
         print('%04x'%((r>>3)*2048+(g>>2)*32+(b>>3)),file=f)
 
+
+
+# 仅将 LCD 的 64 个归一化档位映射为示意图坐标。计时、到达判断均在 RTL。
+# 每条记录：高字节为相对列中心的 X 或弹簧节距，低字节为 Y。共 1 块 M9K。
+def build_apparatus():
+    import math
+    words = [0]*512
+    for i in range(64):
+        phase = 2*math.pi*i/63
+        index = (81+i) % 64   # lcd_window 的原显示范围为 81..144
+        def emit(page, x, y):
+            assert -128 <= x <= 127 and 80 <= y <= 145
+            words[page*64+index] = ((x & 255) << 8) | y
+        # 45° 光滑斜面；小角度单摆的图示摆长 64，初始角 15°。
+        emit(2, i-32, 81+i)
+        angle = math.radians(15)*math.cos(phase)
+        emit(3, round(64*math.sin(angle)), 74+round(64*math.cos(angle)))
+        # 同一质量、劲度与振幅。竖直弹簧静伸长 g/(k/m)，图示放大 1.8 倍。
+        for lane, g in enumerate((242,558,1468)):
+            equilibrium = 104+1.8*g/65536*(160/(2*math.pi))**2
+            y = round(equilibrium-12*math.cos(phase))
+            emit(4+lane,round(3*256/(y-74)),y)
+    (assets/'apparatus.hex').write_bytes(''.join(f'{w:04x}\n' for w in words).encode('ascii'))
+
+
+build_apparatus()

@@ -50,9 +50,20 @@ module scene_renderer(
     end
 
     // 四档明暗模拟左上方光照。三列的中心与刷新窗口共用同一组坐标。
-    reg [8:0] center_x, dx;
-    reg [7:0] center_y, dy;
+    reg [8:0] center_x;
+    reg [7:0] center_y;
     reg [15:0] rim, shade, mid, light;
+    // 每列共用一套器材。取色期间 px/py 不变，第一拍查显示坐标。
+    wire [1:0] kind=maze_digits[1:0];
+    wire [1:0] lane=px<108 ? 2'd0 : px<212 ? 2'd1 : 2'd2;
+    wire [8:0] origin=lane==0 ? 9'd56 : lane==1 ? 9'd160 : 9'd264;
+    wire [7:0] progress=lane==0 ? moon_y : lane==1 ? mars_y : earth_y;
+    wire [2:0] page=kind==1 ? {1'b1,lane} : {1'b0,kind};
+    reg [15:0] apparatus [0:511];
+    initial $readmemh("assets/apparatus.hex",apparatus);
+    reg [15:0] pose;
+    always @(posedge clk) pose<=apparatus[{page,progress[5:0]}];
+    wire signed [7:0] factor=pose[15:8];
     always @* begin
         center_x = ball_x;
         center_y = ball_y;
@@ -61,33 +72,25 @@ module scene_renderer(
         mid = 16'h06dd;
         light = 16'h57ff;
         if (mode) begin
-            if (px<108) begin
-                center_x = 56;
-                center_y = moon_y;
+            center_x = kind[1] ? origin+{factor[7],factor} : origin;
+            center_y = kind==0 ? progress : pose[7:0];
+            if (lane==0) begin
                 rim=16'he67f;
                 shade=16'h6af3;
                 mid=16'hacff;
                 light=16'hce1f;
-            end else if (px<212) begin
-                center_x = 160;
-                center_y = mars_y;
+            end else if (lane==1) begin
                 rim=16'hfead;
                 shade=16'hc9a4;
                 mid=16'hfb68;
                 light=16'hfd6c;
             end else begin
-                center_x = 264;
-                center_y = earth_y;
                 rim=16'h97fc;
                 shade=16'h042f;
                 mid=16'h0635;
                 light=16'h3f99;
             end
         end
-        if (px>=center_x) dx = px-center_x;
-        else dx = center_x-px;
-        if (py>=center_y) dy = py-center_y;
-        else dy = center_y-py;
     end
     function [6:0] square;
         input [3:0] n;
@@ -123,12 +126,36 @@ module scene_renderer(
     wire in_y=(qy>=0 && py<=end_y) || (qy<=0 && py>=end_y);
     wire thread_pixel=maze_digits[30] && in_x && in_y && area<=thickness && area>=-thickness;
     wire pin_pixel=qx>=-3 && qx<=3 && qy>=-3 && qy<=3;
-    wire [7:0] distance_sq = square(dx[3:0]) + square(dy[3:0]);
-    wire [4:0] u = px[4:0] - center_x[4:0] + 5'd8;
-    wire [4:0] v = py[4:0] - center_y[4:0] + 5'd8;
-    wire [5:0] diagonal = u + v;
+    // 先变换到 17×17 球框，负坐标下溢后必在框外；只对框内低位求绝对值。
+    wire [8:0] u = px - center_x + 9'd8;
+    wire [7:0] v = py - center_y + 8'd8;
+    wire [3:0] dx = u[3] ? u[2:0] : 4'd8-u[2:0];
+    wire [3:0] dy = v[3] ? v[2:0] : 4'd8-v[2:0];
+    wire [7:0] distance_sq = square(dx) + square(dy);
+    wire [5:0] diagonal = u[4:0] + v[4:0];
+    // 三列相距 104，列内有符号 X 范围 -56..55。弹簧与摆线共用一只乘法器。
+    wire signed [6:0] local_x=px[6:0]-origin[6:0];
+    wire signed [8:0] height=$signed({1'b0,py})-9'sd74;
+    wire signed [16:0] trace=height * factor;
+    wire [3:0] triangle=trace[7] ? ~trace[6:3] : trace[6:3];
+    wire [6:0] wire_x=kind==1 ? {3'd0,triangle}-7'd8 : trace[12:6];
+    wire [6:0] gap=local_x-wire_x;
+    // 弹簧越短，相邻两行横移越大，补足间距使折线保持连通。
+    wire [2:0] stroke=kind==1 ? factor[5:3] : 3'd1;
+    wire [7:0] ramp=py-{local_x[6],local_x};
+    wire equipment=mode && kind!=0 && py>=68 && py<=155 && local_x>=-41 && local_x<=41;
     always @* begin
         rgb = background;
+        if (equipment) begin
+            rgb=16'h10e6;
+            if (kind==2) begin
+                if (local_x>=-36 && local_x<=32 && ramp>=124 && ramp<=125) rgb=light;
+                if (py==155 && local_x>=-36 && local_x<=32) rgb=16'h426e;
+            end else begin
+                if (py>=74 && py<=center_y && gap<={4'd0,stroke}) rgb=light;
+                if (py>=71 && py<=74 && local_x>=-10 && local_x<=10) rgb=rim;
+            end
+        end
         if (maze && py>=4 && py<20 && (title || rank_field)) begin
             rgb=16'h10e6;
             if (ink && ((px>=12 && px<44) || (px>=228 && px<260))) begin
@@ -140,7 +167,7 @@ module scene_renderer(
         if (maze && py>=24 && py<216) rgb=maze_color;
         if (sandbox && maze_digits[31] && thread_pixel) rgb=16'hffe0;
         if ((sandbox && py<24) || (maze && py>=216)) rgb=hud_color;
-        if (dx<=8 && dy<=8 && distance_sq<=64) begin
+        if (u<=16 && v<=16 && distance_sq<=64) begin
             if (distance_sq>52) rgb = rim;
             else if ((u>=4 && u<=6 && v>=4 && v<=6) || (u==7 && v==4)) rgb = 16'hffff;
             else if (diagonal<13) rgb = light;

@@ -53,7 +53,7 @@ module tb_sandbox;
         push(9); check(dut.sandbox && dut.editing && dut.hold,"K9 enter");
         push(7); push(16);
         check(dut.extras.world.cells_a[1]==1 && dut.extras.world.cells_b[1]==1 &&
-              dut.extras.world.cells_lcd[1]==1 && dut.walls==0,"wall copies, K16 isolated");
+              dut.walls==0,"wall copies, K16 isolated");
         push(10); repeat(5) push(4); push(7);
         check(dut.spawn==0 && dut.x==16 && dut.y==40,"move spawn");
         push(4); push(4); push(7);
@@ -88,7 +88,7 @@ module tb_sandbox;
         push(9); push(4); push(7); push(9); push(2); advance;
         check(dut.vx==768,"boost");
         push(9); push(4); push(4); push(7); push(9); push(2); advance;
-        check(dut.vx==252 && dut.extras.world.cells_lcd[0]==0,"erase and normal friction");
+        check(dut.vx==252 && dut.extras.world.cells_a[0]==0,"erase and normal friction");
         push(15); push(11); push(15); push(11); push(2); advance;
         check(dut.vx==248,"air drag toward zero");
         push(15); push(11); push(2);
@@ -103,7 +103,7 @@ module tb_sandbox;
         push(3); push(9); check(dut.maze && !dut.sandbox && !dut.editing,"K3 maze");
         push(3); check(!dut.maze && !dut.mode && !dut.sandbox,"K3 live");
         rst_n=0; repeat(5) @(negedge clk); rst_n=1; repeat(160) @(negedge clk);
-        for(i=0;i<128;i=i+1) check(dut.extras.world.cells_lcd[i]==0,"volatile map reset");
+        for(i=0;i<128;i=i+1) check(dut.extras.world.cells_a[i]==0,"volatile map reset");
         $display("PASS tb_sandbox %0d checks",checks); $finish;
     end
     initial begin #10000000; $display("FAIL timeout"); $finish; end

@@ -4,6 +4,7 @@ module tb_ui;
     reg clk=0, rst=1, mode=0, demo=0, calibrating=0, done=0;
     reg timeout_flag=0, ready=1, fault=0, offline=0, center=0, started=0;
     reg [2:0] landed=0;
+    reg [23:0] scores={8'd247,8'd163,8'd101};
     reg [1:0] selection=0;
     reg [8:0] px=0, ball_x=160, coord_x=160;
     reg [7:0] py=0, ball_y=107, coord_y=120;
@@ -44,12 +45,34 @@ module tb_ui;
         .clk(clk),.mode(mode),.demo(demo),.restart_label(started),.px(px),.py(py),.ball_x(ball_x),.ball_y(ball_y),
         .earth_y(ey),.mars_y(my),.moon_y(ly),.coord_x(coord_x),.coord_y(coord_y),
         .status(panel_status),.selection(selection),.landed(landed),
-        .scores({8'd247,8'd163,8'd101}),.rgb(rgb)
+        .scores(scores),.rgb(rgb)
     );
     // 仅在仿真中读原始图块，按当前列独立检查解压后的颜色索引（包括被球遮挡的背景）。
     reg [31:0] raw_rows [0:8191];
     initial $readmemh("assets/ui_tiles.hex", raw_rows);
     wire [31:0] raw_row = raw_rows[{screen.backdrop.tile,screen.backdrop.line_q}];
+    // 预览从同一台三列实验引擎按实际步数取样，不手填球坐标和成绩。
+    reg launch=0, step=0;
+    wire [7:0] raw_e,raw_m,raw_l;
+    wire [15:0] time_e,time_m,time_l;
+    wire [2:0] complete;
+    drop_trials experiments(clk,rst,launch,step,maze_digits[1:0],raw_e,raw_m,raw_l,
+                            time_e,time_m,time_l,complete[0],complete[1],complete[2]);
+    function [7:0] scaled;
+        input [7:0] raw;
+        begin scaled=81+((raw-80)*146>>8); end
+    endfunction
+    task sample_trial;
+        input integer kind, ticks;
+        begin
+            maze_digits=kind; launch=1; @(negedge clk); launch=0;
+            repeat(ticks) begin
+                repeat(2) @(negedge clk); step=1; @(negedge clk); step=0;
+            end
+            ey=scaled(raw_e); my=scaled(raw_m); ly=scaled(raw_l);
+            scores={time_l[7:0],time_m[7:0],time_e[7:0]}; landed=complete;
+        end
+    endtask
     task check_status;
         input [3:0] expected;
         begin
@@ -124,18 +147,26 @@ module tb_ui;
         check_status(8);
         frame("results/ready.rgb565");
         started=1;
-        landed=1;
-        ey=144; my=116; ly=96;
+        sample_trial(0,116);
         check_status(9);
         frame("results/running.rgb565");
-        landed=7; my=144; ly=144;
+        sample_trial(0,247);
         check_status(10);
         frame("results/finished.rgb565");
         selection=1;
         frame("results/mars.rgb565");
         selection=2;
         frame("results/moon.rgb565");
-        mode=0; maze=1; selection=0;
+        selection=0;
+        sample_trial(1,80);
+        frame("results/spring.rgb565");
+        sample_trial(2,100);
+        frame("results/incline.rgb565");
+        sample_trial(3,101);
+        frame("results/pendulum.rgb565");
+        sample_trial(3,254);
+        frame("results/pendulum_done.rgb565");
+        maze_digits=0; mode=0; maze=1; selection=0;
         ball_x=16; ball_y=40;
         frame("results/maze1.rgb565");
         demo=1;

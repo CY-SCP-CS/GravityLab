@@ -9,7 +9,7 @@ module tb_b;
     wire signed [12:0] updated_x,updated_y;
     motion_velocity velocity(clk,rst,valid,1'b0,2'd0,gx,gy,vx[12:0],vy[12:0],updated_x,updated_y,,1'b0,1'b0,7'd0,5'd0);
     gravity_b dut(clk,rst,mode,reset_ball,start_trial,tick,updated_x,updated_y,
-        x,y,vx,vy,hit,right_hit,ey,my,ly,es,ms,ls,ed,md,ld);
+        x,y,vx,vy,hit,right_hit,ey,my,ly,es,ms,ls,ed,md,ld,2'd0);
     always #5 clk=~clk;
     integer checks=0, errors=0, i,j,k,n,f;
     reg signed [19:0] px,py,ux,uy;

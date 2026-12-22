@@ -98,20 +98,21 @@ module sandbox_map(
             data_in=0;
         end
     end
-    (* ramstyle = "M9K, no_rw_check" *) reg [2:0] cells_phone [0:127];
+    // 仅在清空或编辑时写入，此时物理引擎处于复位。两份双端口 RAM
+    // 的读写口平时供碰撞 A/B 使用，第二口始终留给 LCD / 手机。
+    wire we=clearing || write_cell;
+    wire [6:0] port_a=we ? addr : addr_a;
+    wire [6:0] port_b=we ? addr : addr_b;
     (* ramstyle = "M9K, no_rw_check" *) reg [2:0] cells_a [0:127];
     (* ramstyle = "M9K, no_rw_check" *) reg [2:0] cells_b [0:127];
-    (* ramstyle = "M9K, no_rw_check" *) reg [2:0] cells_lcd [0:127];
     always @(posedge clk) begin
-        if (clearing || write_cell) begin
-            cells_a[addr]<=data_in;
-            cells_b[addr]<=data_in;
-            cells_lcd[addr]<=data_in;
-            cells_phone[addr]<=data_in;
+        if (we) begin
+            cells_a[port_a]<=data_in;
+            cells_b[port_b]<=data_in;
         end
-        tile_a<=cells_a[addr_a];
-        tile_b<=cells_b[addr_b];
-        tile_lcd<=cells_lcd[addr_lcd];
-        tile_phone<=cells_phone[addr_phone];
+        tile_a<=cells_a[port_a];
+        tile_b<=cells_b[port_b];
+        tile_lcd<=cells_a[addr_lcd];
+        tile_phone<=cells_b[addr_phone];
     end
 endmodule

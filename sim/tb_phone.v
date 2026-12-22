@@ -216,7 +216,7 @@ module tb_phone;
         send_text("+IPD,2,7:"); send_frame(56'ha55a1039000048);
         check(board.sandbox && board.editing);
         send_text("+IPD,2,7:"); send_frame(56'ha55a1137000047);
-        check(board.extras.world.cells_phone[1]==1);
+        check(board.extras.world.cells_b[1]==1);
         send_text("+IPD,2,7:"); send_frame(56'ha55a123900004a);
         check(board.sandbox && !board.editing);
         send_text("+IPD,2,7:"); send_frame(56'ha55a1314000026);

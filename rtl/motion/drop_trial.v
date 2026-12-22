@@ -35,10 +35,11 @@ module drop_trial #(parameter integer A=1468)(
     end
 endmodule
 
-// 三球同时从静止释放。第 n 步的两倍位移恰为 A*n*n (Q16)，
-// 中间不截断；共用步数及乘法链。start 到首个 tick、相邻 tick 均至少 3 拍。
+// 三列共享计时和乘法链。kind: 0 落体，1 弹簧，2 斜面，3 单摆。
+// 匀加速输出路程，振动输出相位；统一映射到 80..192，到终点独立停表。
+// start 到首个 tick、相邻 tick 均至少 3 拍；切换实验必须同时复位。
 module drop_trials(
-    input clk, rst, start, tick,
+    input clk, rst, start, tick, input [1:0] kind,
     output reg [7:0] earth_y, mars_y, moon_y,
     output [15:0] earth_steps, mars_steps, moon_steps,
     output earth_done, mars_done, moon_done
@@ -48,12 +49,23 @@ module drop_trials(
     reg running;
     reg [7:0] count, earth_count, mars_count;
     reg [7:0] pending_earth, pending_mars;
-    // 月球最后落地（第 247 步），此前 count 是三组共同的时间基准。
+    // 月球最后或同时完成（最长 254 步），count 是三组共同的时间基准。
     wire [7:0] n = count + 1'b1;
     wire [15:0] square = n * n;
-    wire [10:0] accel = phase==EARTH ? 11'd1468 : phase==MARS ? 11'd558 : 11'd242;
-    wire [26:0] distance2 = square * accel;
-    wire [7:0] next_y = distance2[26:17] >= 10'd112 ? 8'd192 : 8'd80 + distance2[24:17];
+    // 落体 g=(1468,558,242)/65536，路程 112；45° 光滑斜面长 56，
+    // 归一到相同量程，系数为 round(2*g_Q16*sin45°)。
+    // 振动取 n*64 而非 n²。系数 round(112*2048/T_ticks)，
+    // T弹簧=160 步，T单摆=2π√(6/g) 步（小角度），一整周期停表。
+    reg [11:0] factor;
+    always @* case(kind)
+        1: factor=1434;
+        2: factor=phase==EARTH ? 12'd2076 : phase==MARS ? 12'd789 : 12'd342;
+        3: factor=phase==EARTH ? 12'd2231 : phase==MARS ? 12'd1375 : 12'd906;
+        default: factor=phase==EARTH ? 12'd1468 : phase==MARS ? 12'd558 : 12'd242;
+    endcase
+    wire [15:0] argument=kind[0] ? {2'b0,n,6'd0} : square;
+    wire [27:0] distance2=argument * factor;
+    wire [7:0] next_y=distance2[27:17]>=11'd112 ? 8'd192 : 8'd80 + distance2[24:17];
     assign earth_steps = {8'd0,earth_count};
     assign mars_steps = {8'd0,mars_count};
     assign moon_steps = {8'd0,count};
