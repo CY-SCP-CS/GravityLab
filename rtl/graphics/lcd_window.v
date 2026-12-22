@@ -45,7 +45,11 @@ module lcd_window(
     wire [7:0] screen_y = maze ? y : 8'd40 + scaled[15:8];
     // 一次编辑只重绘一个 32×32 格。起点移动涉及两格，或写入积压时整场兜底。
     wire full;
-    reg old_sandbox, old_edit, pending_cell;
+    reg old_sandbox, pending_cell;
+    // lane 3 锁存标题和场景，lane 5 只在实际发送底栏时确认这份快照。
+    // 绳索标志和关卡改变已有全屏刷新，不必重复保存。
+    reg [3:0] old_footer;
+    wire [3:0] footer_state=sandbox ? old_digits[15:12] : old_status;
     reg [3:0] changed_col;
     reg [2:0] changed_row;
     wire [7:0] local_y=y-8'd24;
@@ -156,10 +160,7 @@ module lcd_window(
                     right=111;
                     if (maze) begin
                         top=216;
-                        right=79;
-                    end
-                    if (sandbox) begin
-                        refresh=old_digits[15]!=old_edit;
+                        refresh=footer_state!=old_footer || (!sandbox && demo!=old_demo);
                         right=319;
                     end
                 end
@@ -181,7 +182,7 @@ module lcd_window(
             old_mode<=0;
             old_maze<=0;
             old_sandbox<=0;
-            old_edit<=0;
+            old_footer<=0;
             old_digits<=0;
             old_demo<=0;
             old_restart<=0;
@@ -221,7 +222,7 @@ module lcd_window(
                     old_selection<=selection;
                 end
                 if (full || lane==5) begin
-                    old_edit<=full ? maze_digits[15] : old_digits[15];
+                    old_footer<=full ? (sandbox ? maze_digits[15:12] : status) : footer_state;
                     old_demo<=demo;
                     old_restart<=restart_label;
                 end

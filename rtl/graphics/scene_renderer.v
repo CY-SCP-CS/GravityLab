@@ -16,7 +16,8 @@ module scene_renderer(
     wire [15:0] maze_color;
     maze_paint field(selection,px,py,maze_color,walls,sandbox,spawn,addr_lcd,tile_lcd);
     wire [15:0] hud_color;
-    sandbox_hud strip(clk,px,py,maze_digits[15:0],hud_color);
+    action_hud strip(.clk(clk), .px(px), .py(py), .digits(maze_digits), .status(status),
+                     .sandbox(sandbox), .demo(demo), .fourth(&selection), .color(hud_color));
     ui_background backdrop(
         .maze(maze), .maze_digits(maze_digits),
         .clk(clk), .mode(mode), .demo(demo), .restart_label(restart_label), .px(px), .py(py),
@@ -138,7 +139,7 @@ module scene_renderer(
         end
         if (maze && py>=24 && py<216) rgb=maze_color;
         if (sandbox && maze_digits[31] && thread_pixel) rgb=16'hffe0;
-        if (sandbox && (py<24 || py>=216)) rgb=hud_color;
+        if ((sandbox && py<24) || (maze && py>=216)) rgb=hud_color;
         if (dx<=8 && dy<=8 && distance_sq<=64) begin
             if (distance_sq>52) rgb = rim;
             else if ((u>=4 && u<=6 && v>=4 && v<=6) || (u==7 && v==4)) rgb = 16'hffff;
@@ -151,48 +152,52 @@ module scene_renderer(
     end
 endmodule
 
-// 每段 32×16；状态和参数只在窗口开始时更新，底栏跟随编辑/运行切换。
-module sandbox_hud(input clk,input [8:0] px,input [7:0] py,input [15:0] hud,output [15:0] color);
-    wire edit,adjust,calibrating;
-    wire [1:0] playback,value;
-    wire [2:0] tool,gravity,item;
-    assign {edit,adjust,playback,tool,gravity,item,value,calibrating}=hud;
+// 迷宫底栏与沙箱上下栏共用。像素坐标保持不变，两拍依次查布局、字模。
+// 页号和动态槽编码与 tools/build_sandbox.py 对应，不改手机 HUD 数据格式。
+module action_hud(
+    input clk, input [8:0] px, input [7:0] py, input [31:0] digits,
+    input [3:0] status, input sandbox, demo, fourth, output [15:0] color
+);
+    wire edit=digits[15];
+    wire sub=edit ? digits[14] : |digits[13:12];  // 调参或暂停
+    wire footer=py[7]; // 只在 0..23 和 216..239 取色
+    wire [5:0] page=sandbox ? {1'b1,footer,edit,sub,digits[31:30]} : {1'b0,fourth,status};
     wire [3:0] slot=px[8:5];
-    reg [5:0] label;
+    wire [3:0] address=(!sandbox && demo && px<64) ? {3'b101,slot[0]} : slot;
+    reg [7:0] layout [0:1023];
+    reg [7:0] token;
+    initial $readmemh("assets/hud_layout.hex",layout);
+    always @(posedge clk) token<=layout[{page,address}];
+
+    wire [2:0] item=digits[5:3];
+    reg [6:0] label;
     always @* begin
-        if (py>=216 && !edit) case(slot)
-            3: label=7;   // K4 重力
-            4: label=58;  // K5 暂停
-            5: label=59;
-            7: label=1;   // K9 编辑
-            8: label=61;  // K2 重置
-            9: label=60;
-            default: label={2'b11,slot};
-        endcase
-        else if (py>=216) label={2'b11,slot};
-        else case(slot)
-            0: label=0;
-            1: label=calibrating ? 6'd5 : edit ? (adjust ? 6'd2 : 6'd1) : playback!=0 ? 6'd4 : 6'd3;
-            2: label=6;
-            3: label={3'b001,tool};
-            4: label=7;
-            5: label={3'b010,gravity};
-            6: label={3'b011,item};
-            7: case(item)
-                0,1: label={4'b1000,value};
-                3: label={4'b1010,value};
-                5: label={4'b1011,value};
-                default: label={4'b1001,value};
+        case(token[6:0])
+            120: label={4'd1,digits[11:9]};
+            121: label={4'd2,digits[8:6]};
+            122: label={4'd3,item};
+            123: case(item)
+                0,1: label={5'd8,digits[2:1]};
+                3: label={5'd10,digits[2:1]};
+                5: label={5'd11,digits[2:1]};
+                default: label={5'd9,digits[2:1]};
             endcase
-            8: label=30;
-            default: label=31;
+            default: label=token[6:0];
         endcase
+        if (sandbox && !footer && slot==1 && digits[0]) label=5;
     end
-    wire [3:0] line=py[3:0]-(py>=216 ? 4'd12 : 4'd4);
+    wire [3:0] line=py[3:0]-(footer ? 4'd12 : 4'd4);
     reg font [0:32767];
+    reg extra [0:8191];
     initial $readmemb("assets/sandbox_hud.mem",font);
-    reg ink;
-    always @(posedge clk) ink<=font[{label,line,px[4:0]}];
+    initial $readmemb("assets/hud_extra.mem",extra);
+    reg main_ink,tail_ink,tail;
+    always @(posedge clk) begin
+        main_ink<=font[{label[5:0],line,px[4:0]}];
+        tail_ink<=extra[{label[3:0],line,px[4:0]}];
+        tail<=label[6];
+    end
     wire visible=(py>=4 && py<20) || (py>=220 && py<236);
-    assign color=ink && visible ? (slot[0] ? 16'h57ff : 16'hffff) : 16'h10e6;
+    wire [15:0] fg=token[7] ? 16'hfead : slot[0] ? 16'hffff : 16'h3f99;
+    assign color=visible && (tail ? tail_ink : main_ink) ? fg : 16'h10e6;
 endmodule

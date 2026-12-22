@@ -109,6 +109,13 @@ def heading(title):
     label(239,196,'核心板 KEY4 复位',soft,13,zh)
 def buttons(items):
     for i,(key,action,c) in enumerate(items):
+        if len(items)==4:
+            x=i*80+2
+            box(x,2,x+75,29,raised,5,edge)
+            box(x+4,6,x+34,25,c,4)
+            label(x+19,16,key,bg,13,en)
+            label(x+54,16,action,white,14,bold)
+            continue
         x=i*104+6
         box(x,2,x+99,29,raised,5,edge)
         box(x+5,6,x+35,25,c,4)
@@ -150,7 +157,7 @@ d.ellipse((158,106,162,110),outline=teal)
 label(19,196,'X',mint,14,en)
 label(99,196,'Y',blue,14,en)
 d.line((76,190,76,201),edge)
-footer([('K1','校准',mint),('K2','回中',blue),('K3','实验',gold)])
+footer([('K1','校准',mint),('K2','回中',blue),('K3','实验',gold),('K9','沙箱',lilac)])
 record(0)
 
 canvas(320,240)
@@ -191,7 +198,7 @@ for i,(name,_,c) in enumerate(planets[::-1]):
     label(113,12,name,c,14,bold)
     record(3168+i*60)
 canvas(320,32)
-buttons([('SW3','换轴',mint),('K2','回中',blue),('K3','实验',gold)])
+buttons([('SW3','换轴',mint),('K2','回中',blue),('K3','实验',gold),('K9','沙箱',lilac)])
 record(3360)
 canvas(320,32)
 buttons([('K2','重跑',mint),('K3','迷宫',blue),('K4','选星球',gold)])
@@ -212,25 +219,17 @@ d.rectangle((163,12,165,14),white)
 label(193,8,'s',mint,14,en)
 label(244,8,'碰撞',soft,13,bold)
 record(3824)
-canvas(80,24,panel)
-label(18,12,'SW3',mint,12,en)
-label(53,12,'换轴',white,13,bold)
-record(3904)
+# 迷宫底栏改由共用 HUD 生成，不再存静态按键图块。
 canvas(40,16,panel)
 label(20,8,'离线',red,14,bold)
 record(3934)
-canvas(320,24,panel)
-for i,(name,c) in enumerate([('校准',mint),('重来',blue),('实时',gold),('换关',lilac)]):
-    label(17+80*i,12,'K'+str(i+1),c,13,en)
-    label(50+80*i,12,name,white,13,bold)
-record(3944)
 for a,s,c in [(4064,'迷宫',blue),(4074,'陷阱',red),(4084,'通关',mint),(3348,'校准',gold)]:
     canvas(40,16,panel)
     label(20,8,s,c,14,bold)
     record(a)
 # 16 个 32×16 单色标签共占一个 M9K。第 1 项专用于榜单右栏。
 labels=['暂停','名次','回溯','','','回放','编辑','榜单','榜单','榜单','存入','已存','失败','','','']
-with (assets/'labels.hex').open('w') as f:
+with (assets/'labels.hex').open('w', encoding='ascii', newline='\n') as f:
     for s in labels:
         canvas(32,16,0)
         face=font(bold,14)
@@ -241,15 +240,15 @@ with (assets/'labels.hex').open('w') as f:
             print('%08x'%bits,file=f)
 print('tile count',len(tiles),'map entries',len(used))
 assert len(tiles)<=1024
-with (assets/'ui_map.mem').open('w') as f:
+with (assets/'ui_map.mem').open('w', encoding='ascii', newline='\n') as f:
     for n in maps:print(format(n,'010b'),file=f)
-with (assets/'ui_tiles.hex').open('w') as f:
+with (assets/'ui_tiles.hex').open('w', encoding='ascii', newline='\n') as f:
     for t in tiles:
         for y in range(8):
             print(''.join('%x'%k for k in reversed(t[y*8:y*8+8])),file=f)
     for _ in range((1024-len(tiles))*8):print('00000000',file=f)
 pack_rows()
-with (assets/'palette.hex').open('w') as f:
+with (assets/'palette.hex').open('w', encoding='ascii', newline='\n') as f:
     for c in colors:
         r,g,b=bytes.fromhex(c)
         print('%04x'%((r>>3)*2048+(g>>2)*32+(b>>3)),file=f)

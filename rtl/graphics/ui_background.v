@@ -120,10 +120,7 @@ module ui_background(
         if (mode) address = address + 12'd1200;
         if (maze) begin
             address=0;
-            if (py>=216 && demo && px<80)
-                address=12'd3904+(row-5'd27)*12'd10+{6'd0,col};
-            else if (py>=216) address=12'd3944+(row-5'd27)*12'd40+{6'd0,col};
-            else if (py<24) begin
+            if (py<24) begin
                 address=3824;
                 if (py>=4 && py<20) begin
                     line=py[2:0]-3'd4;
