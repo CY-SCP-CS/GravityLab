@@ -100,7 +100,10 @@ module Course_work_26 #(
     wire [11:0] cfg;
     wire [15:0] hud;
     wire scene_active=maze || sandbox;
+    wire [6:0] addr_phone;
+    wire [2:0] tile_phone;
     lab_panel extras(
+        .addr_phone(addr_phone),.tile_phone(tile_phone),
         .sandbox(sandbox),.calibrating(calibrating),.cfg(cfg),.gravity(gravity),
         .spawn(spawn),.hud(hud),.tile_changed(tile_changed),
         .addr_a(addr_a),.addr_b(addr_b),.addr_lcd(addr_lcd),
@@ -143,6 +146,7 @@ module Course_work_26 #(
         if (maze) phone_flags={editing,ranking!=0,assisted};
     end
     phone_link wireless(
+        .sandbox(sandbox),.spawn(spawn),.cfg(cfg),.hud(hud),.addr_phone(addr_phone),.tile_phone(tile_phone),
         .walls(walls),.settings(settings),.extra_key(extra_key),
         .clk(clk), .rst(rst), .rx(wifi_rx), .tx(wifi_tx),
         .active(active), .keys(remote), .ax(ax), .ay(ay),
@@ -152,10 +156,20 @@ module Course_work_26 #(
         .earth(earth_y), .mars(mars_y), .moon(moon_y), .scores(scores),
         .selection(selection), .landed(phone_flags), .maze(maze), .maze_digits(view_digits)
     );
+    reg [3:0] commands;
+    reg [31:0] lcd_digits;
+    always @* begin
+        commands=actions[7:4];
+        lcd_digits=view_digits;
+        if (sandbox) begin
+            commands={1'b0,actions[6],1'b0,actions[4]};
+            lcd_digits={16'd0,hud};
+        end
+    end
     gravitylab_top #(.STEP_CYCLES(STEP_CYCLES)) lab(
         .sandbox(sandbox),.spawn(spawn),.cfg(cfg),.gravity(gravity),
         .addr_a(addr_a),.addr_b(addr_b),.tile_a(tile_a),.tile_b(tile_b),
-        .walls(walls),.friction(friction),.commands(sandbox ? {1'b0,actions[6],1'b0,actions[4]} : actions[7:4]),
+        .walls(walls),.friction(friction),.commands(commands),
         .left(left),.right(right),.hold(hold),.editing(editing),
         .playback(playback),.offset(offset),.assisted(assisted),.impact(impact),
         .clk(clk), .rst(rst), .keys(keys), .gx(gx), .gy(gy), .sensor_valid(update),
@@ -220,7 +234,7 @@ module Course_work_26 #(
     lcd_if panel(
         .walls(walls),.dirty(dirty),.sandbox(sandbox),.tile_changed(tile_changed),
         .spawn(spawn),.addr_lcd(addr_lcd),.tile_lcd(tile_lcd),
-        .maze(scene_active), .maze_digits(sandbox ? {16'd0,hud} : view_digits),
+        .maze(scene_active), .maze_digits(lcd_digits),
         .demo(demo), .status(status), .selection(selection), .landed(landed), .scores(scores),
         .clk(clk), .rst(rst), .mode(mode), .x(view_x), .y(view_y),
         .ey(earth_y), .my(mars_y), .ly(moon_y),

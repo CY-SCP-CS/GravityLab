@@ -12,6 +12,7 @@ module lab_panel(
     output [63:0] walls,
     output reg [1:0] gain,friction,ranking,
     output editing,output reg mute,
+    input [6:0] addr_phone, output [2:0] tile_phone,
     input calibrating, input [6:0] addr_a,addr_b,addr_lcd,
     output [2:0] tile_a,tile_b,tile_lcd,gravity,
     output sandbox,output [11:0] cfg,output [6:0] spawn,output [15:0] hud,
@@ -55,7 +56,7 @@ module lab_panel(
         .editing(box_editing),.adjusting(adjusting),.spawn(spawn),.gravity(gravity),
         .cfg(cfg),.hud(hud),.write_cell(tile_changed),.material(material));
     sandbox_map world(clk,rst,tile_changed,box_cursor,material,addr_a,addr_b,addr_lcd,
-                      tile_a,tile_b,tile_lcd,clearing);
+                      tile_a,tile_b,tile_lcd,clearing,addr_phone,tile_phone);
     wire editor_key=press[8] && level==3 && maze && !busy;
     wire dirty=maze_editing && (click || press[6]) && !busy;
     wire finish=maze && won && !was_won && !assisted;

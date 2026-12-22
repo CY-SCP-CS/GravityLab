@@ -53,6 +53,29 @@ public final class SelfTest {
                 throw new AssertionError("map");
             for (String row:rows) if(row.length()!=10) throw new AssertionError("width");
         }
+        List<String> sandbox=Files.readAllLines(Paths.get(args[0]).resolveSibling("sandbox_frame.hex"));
+        for (int i=0;i<22;i++) p[i]=(byte)Integer.parseInt(sandbox.get(i).trim(),16);
+        Board box=Board.exchange(new DataInputStream(new ByteArrayInputStream(p)),out,cmd);
+        if (box.box==null || !box.box.editing || box.box.tool!=1 || box.box.item!=2 ||
+            box.box.spawn!=36 || box.box.config!=0x840 || box.x!=301 || box.y!=120 ||
+            box.impacts!=12 || box.centiseconds!=4628 || !box.stateName().equals("沙箱编辑"))
+            throw new AssertionError("sandbox frame");
+        int[] cells=new int[60];
+        int mask=0;
+        for (int i=0;i<16;i++) {
+            p[2]=(byte)i;
+            p[21]=0;
+            for (int j=0;j<21;j++) p[21]+=p[j];
+            Board part=Board.exchange(new DataInputStream(new ByteArrayInputStream(p)),out,Board.command(i,0,false,0,0));
+            mask=part.box.update(cells,mask);
+        }
+        if (mask!=4095) throw new AssertionError("sandbox incomplete");
+        for (int i=0;i<60;i++) if (cells[i]!=i%5+1) throw new AssertionError("sandbox tile");
+        p[9]=16;
+        p[21]=0;
+        for (int i=0;i<21;i++) p[21]+=p[i];
+        Board paused=Board.exchange(new DataInputStream(new ByteArrayInputStream(p)),out,Board.command(15,0,false,0,0));
+        if (!paused.box.paused || paused.box.editing) throw new AssertionError("sandbox pause");
         Tilt t=new Tilt();
         t.sample(-4.903325f,9.81f,0,0,false,1000000000L);
         if(t.ax!=32 || t.ay!=64) throw new AssertionError("portrait");
@@ -70,7 +93,7 @@ public final class SelfTest {
         if(t.ax<5 || t.ay!=0) throw new AssertionError("gyro direction");
         for(int i=0;i<100;i++) t.sample(0,0,9.81f,0,false,1070000000L+20000000L*i);
         if(t.ax!=0 || t.ay!=0) throw new AssertionError("drift");
-        System.out.println("PASS Android command, UART snapshot, split reads, 22 damaged frames, tilt, gyro, drift correction, maze telemetry and maps");
+        System.out.println("PASS Android command, UART snapshot, split reads, 22 damaged frames, tilt, gyro, drift correction, maze telemetry, sandbox UART, pause and 60 tiles");
     }
 }
 

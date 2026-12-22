@@ -35,9 +35,15 @@ final class LabPanel extends View {
         if (board==null) invalidate();
     }
 
+    private final int[] materials=new int[60];
+    private int groups;
+    private static final int[] SURFACES={BG,0xff525d5a,0xff00b6e0,0xff934521,0xff923076,0xff006a3a};
+    private static final String[] SYMBOLS={"","墙","冰","泥","↑","→"};
     private long custom;
     private int received;
     void present(Board next) {
+        if (next==null || next.box==null) groups=0;
+        else groups=next.box.update(materials,groups);
         if (next==null || !next.maze) {
             custom=0;
             received=0;
@@ -45,7 +51,7 @@ final class LabPanel extends View {
             custom=next.updateMap(custom);
             received|=1<<next.block;
         }
-        if (next==null || board==null || board.trial!=next.trial || board.maze!=next.maze ||
+        if (next==null || board==null || (board.box==null)!=(next.box==null) || board.trial!=next.trial || board.maze!=next.maze ||
             board.phone!=next.phone || board.demo!=next.demo ||
             (next.status==6 && board.status!=6)) count=0;
         board=next;
@@ -100,10 +106,57 @@ final class LabPanel extends View {
         c.scale(scale,scale);
         box(c,0,0,340,364,PANEL);
         if (board==null) level(c);
+        else if (board.box!=null) sandbox(c);
         else if (board.maze) challenge(c);
         else if (board.trial) experiment(c);
         else live(c);
         c.restore();
+    }
+
+    private void sandbox(Canvas c) {
+        Board.Sandbox s=board.box;
+        String title="物理沙箱  /  "+Board.Sandbox.GRAVITY[s.gravity];
+        text(c,title,14,28,16,WHITE,Paint.Align.LEFT);
+        String status=s.state();
+        if (board.calibrating) status="校准中";
+        text(c,status,325,28,14,MINT,Paint.Align.RIGHT);
+        box(c,10,44,330,236,BG);
+        for (int i=0;i<60;i++) {
+            int col=i%10,row=i/10,x=10+32*col,y=44+32*row;
+            int tile=materials[i];
+            if ((groups&(1<<(i/5)))==0) tile=0;
+            ink.setStyle(Paint.Style.FILL);
+            ink.setColor(SURFACES[tile]);
+            c.drawRect(x,y,x+32,y+32,ink);
+            ink.setStyle(Paint.Style.STROKE);
+            ink.setStrokeWidth(1);
+            ink.setColor(EDGE);
+            c.drawRect(x,y,x+32,y+32,ink);
+            if (s.spawn==row*16+col) {
+                ink.setColor(0xffffc94c);
+                ink.setStrokeWidth(2);
+                c.drawRect(x+3,y+3,x+29,y+29,ink);
+            }
+            if (tile!=0) mid(c,SYMBOLS[tile],x+16,y+21,14,WHITE);
+        }
+        ball(c,10+board.x,20+board.y,MINT);
+        box(c,10,248,165,316,BG);
+        box(c,175,248,330,316,BG);
+        if (s.editing) {
+            mid(c,"当前工具",87,269,12,SOFT);
+            mid(c,Board.Sandbox.TOOLS[s.tool],87,299,19,MINT);
+            mid(c,"光标位置",252,269,12,SOFT);
+            mid(c,"第 "+((board.y-24)/32+1)+" 行  "+(board.x/32+1)+" 列",252,299,16,WHITE);
+        } else {
+            mid(c,"模拟时间",87,269,12,SOFT);
+            mid(c,String.format(Locale.US,"%.2f s",board.centiseconds/100f),87,299,20,MINT);
+            mid(c,"碰撞次数",252,269,12,SOFT);
+            mid(c,Integer.toString(board.impacts),252,299,20,WHITE);
+        }
+        String info="金框为起点   ·   青色为光标";
+        if (!s.editing || s.adjusting) info="正在调节   "+s.parameter(s.item);
+        if (groups!=4095) info="正在同步地图   "+Integer.bitCount(groups)+" / 12";
+        mid(c,info,170,345,14,BLUE);
     }
 
     private void level(Canvas c) {

@@ -4,7 +4,11 @@ module tb_phone;
     reg clk=0, rst=1, rx=1, demo=0;
     always #5 clk=!clk;
     wire tx, active, phone, update;
-    reg test_maze=0;
+    reg test_maze=0,test_box=0;
+    wire [6:0] map_addr;
+    reg [2:0] map_data;
+    // 同步读口模型。序号 1 读第 0 行的第 5..9 列。
+    always @(posedge clk) map_data<=map_addr[2:0]-3'd4;
     reg [3:0] test_status=12;
     wire [3:0] remote, keys;
     wire signed [7:0] ax, ay;
@@ -16,7 +20,7 @@ module tb_phone;
     phone_link #(.DIV(DIV),.BOOT(1600),.TIMEOUT(25000),.EXPIRE(30000)) dut(
         clk,rst,rx,tx,active,remote,ax,ay,1'b0,1'b0,phone,demo,1'b0,1'b0,
         test_status,9'd301,8'd120,gx,gy,-20'sd384,20'sd768,
-        8'd192,8'd150,8'd90,24'hf7a365,2'd1,3'd3,test_maze,32'h01204628,64'd0,8'd0,);
+        8'd192,8'd150,8'd90,24'hf7a365,2'd1,3'd3,test_maze,32'h01204628,64'd0,8'd0,,test_box,7'h24,12'h840,16'h8210,map_addr,map_data);
     // 同一条 RX 也送入真实整机。仅缩短等待时间与仿真步长。
     tri1 scl,sda;
     wire [3:0] rows;
@@ -111,12 +115,20 @@ module tb_phone;
             check(sum==logdata[cursor+21]);
             check(logdata[cursor]=="G" && logdata[cursor+1]=="L");
             check(logdata[cursor+2]==1);
+            if (test_box) begin
+                check(logdata[cursor+3]==132);
+                check(logdata[cursor+6]==8'h49);
+                check({logdata[cursor+19],logdata[cursor+18]}==16'h58d1);
+                check(logdata[cursor+4]==8'h80 && logdata[cursor+20]==8'h40);
+                fd=$fopen("results/sandbox_frame.hex","w");
+            end else begin
             if (test_maze) check(logdata[cursor+3]==68);
             else check(logdata[cursor+3]==4);
             check(logdata[cursor+5]==45 && logdata[cursor+6]==1);
             check(logdata[cursor+8]==8'he0 && logdata[cursor+9]==16);
             if (test_maze) fd=$fopen("results/maze_frame.hex","w");
             else fd=$fopen("results/telemetry.hex","w");
+            end
             for(i=0;i<22;i=i+1) $fdisplay(fd,"%02x",logdata[cursor+i]);
             $fclose(fd);
             cursor=cursor+22;
@@ -150,6 +162,11 @@ module tb_phone;
         send_text("+IPD,2,7:");
         send_frame(56'ha55a0114e01004);
         reply;
+        test_maze=0; test_box=1;
+        send_text("+IPD,2,7:");
+        send_frame(56'ha55a0114e01004);
+        reply;
+        test_box=0;
         send_text("+IPD,2,14:");
         send_frame(56'ha55a0114e01004);
         send_frame(56'ha55a0114e01004);
@@ -196,6 +213,14 @@ module tb_phone;
         demo=0;
         repeat(3) @(negedge clk);
         check(phone && gx==-32);
+        send_text("+IPD,2,7:"); send_frame(56'ha55a1039000048);
+        check(board.sandbox && board.editing);
+        send_text("+IPD,2,7:"); send_frame(56'ha55a1137000047);
+        check(board.extras.world.cells_phone[1]==1);
+        send_text("+IPD,2,7:"); send_frame(56'ha55a123900004a);
+        check(board.sandbox && !board.editing);
+        send_text("+IPD,2,7:"); send_frame(56'ha55a1314000026);
+        check(!board.sandbox && !board.mode);
         repeat(30100) @(negedge clk);
         check(!active && !phone && gx==7 && gy==-5);
         check(!board.phone && board.gx==0 && board.gy==0);

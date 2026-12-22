@@ -6,6 +6,8 @@
 
 ## 新增功能
 
+安卓 1.3 可查看和控制物理沙箱。请配套更新 SOF，详见 [Android.md](Android.md)。
+
 [物理沙箱操作与验收](Sandbox.md)：实时页按 K9 进入，K9 切换编辑与运行，K3 只返回实时。地图和参数不写入 EEPROM。
 
 [1.2 操作表与分步验收](Plus.md) 包括时间回溯、旋钮调参、第四关编辑、排行榜、EEPROM、蜂鸣器、LED 和 DAC。K16 会覆盖 EEPROM 的 0x80 至 0xC9。未确认原数据可覆盖前请勿按 K16。
@@ -13,7 +15,7 @@
 ## 迷宫挑战
 
 1. 通过 JTAG 加载本版 SOF。从实时模式按两次底板 K3，依次进入落体实验、迷宫，再按一次回到实时。可直接用底板玩，无需手机。
-2. 从左上蓝框出发，倾斜底板或已接管的安卓手机，避开红叉，进入右下绿色方格旗。用手机时同时升级到包中的 1.2 版 APK。SW4 置 1 时拨码优先，SW3 换轴，SW1 正向，SW2 负向。
+2. 从左上蓝框出发，倾斜底板或已接管的安卓手机，避开红叉，进入右下绿色方格旗。用手机时同时升级到包中的 1.3 版 APK。SW4 置 1 时拨码优先，SW3 换轴，SW1 正向，SW2 负向。
 3. K1 调平并重开本关，拨码模式禁用。K2 从起点清零重来。K4 按 1、2、3、4、1 循环换关，同时重置成绩。核心板 KEY4 仍是全局复位。
 4. 首次有效倾斜开始计时，每步 0.01 秒。陷阱使球回到起点并暂停运动 0.60 秒，计时继续，碰撞数保留。通关后小球与成绩冻结。数码管左三位是碰撞次数，右五位为秒数，含两位小数。分别在 999 和 999.99 秒封顶。
 5. 手机、LCD 和数码管都读取 FPGA 数据。按 K4 切换关卡后需等待 LCD 完成全屏重绘。LCD 顶栏显示关卡、时间、碰撞以及陷阱或通关提示。底板传感器断线且没有其他输入时显示离线。
@@ -49,7 +51,7 @@
 
 ### 重新编译彩屏工程
 
-保留整个 `assets/` 目录。背景读取 `ui_map.mem`、`ui_row_index.hex`、`ui_row_dict.hex`、`ui_row_tail.hex` 和 `palette.hex`，状态文字读取 `labels.hex`。保留 QSF 的 `Single Image with ERAM`，使字库随配置装入片上存储器。正常使用无需 Python。要调整文字或配色，可在 Windows 上用 Python 3 和 Pillow 运行 `python tools/build_ui.py`，所用字体为微软雅黑、Segoe UI 和 Consolas。调整图块地址或状态编号时，同时修改 `rtl/graphics/ui_background.v` 和 `rtl/app/ui_status.v`。生成字库后重新完整编译。
+保留整个 `assets/` 目录。背景读取 `ui_map.mem`、`ui_row_index.hex`、`ui_row_dict.hex`、`ui_row_tail.hex` 和 `palette.hex`，状态文字读取 `labels.hex` 和 `sandbox_hud.mem`。保留 QSF 的 `Single Image with ERAM`，使字库随配置装入片上存储器。正常使用无需 Python。要调整文字或配色，可在 Windows 上用 Python 3 和 Pillow 运行 `python tools/build_ui.py`，所用字体为微软雅黑、Segoe UI 和 Consolas。调整图块地址或状态编号时，同时修改 `rtl/graphics/ui_background.v` 和 `rtl/app/ui_status.v`。生成字库后重新完整编译。
 
 `ui_tiles.hex` 是压缩前的参考图块，仅用于生成和仿真。运行 `python tools/build_ui.py --pack-only` 可直接从它重建三份行字典文件，不需要 Pillow 或字体。完整绘制脚本也会自动压缩。8,192 行图块中有 2,553 种不同的行；字典按 2,048 + 512 行分组，超过 2,560 种时脚本会报错，需同时调整生成器和 RTL。背景查表需三拍，`tb_ui` 对照原图块检查每个像素的颜色索引。
 
@@ -126,8 +128,8 @@
 
 ## 验证记录
 
-- Quartus 目标为 10M08SAM153C8G、12 MHz、42 个引脚。资源报告见 output_files 中的 fit.summary，时序裕量见 sta.summary。Quartus Lite 18.1 本地完整编译：采用行字典后，M9K 从 42/42 降至 32/42，LE 从 7,751 降至 7,727。在此基础上依次改用 LCD 硬件乘法、三球分时计算、共享速度更新，整机 LE 分别为 7,606、7,266、6,816。最终占用 1,951 个寄存器、32 个 M9K 和 7/48 个 9 位乘法器单元，主时钟最小 Setup/Hold 裕量为 41.447/0.088 ns。以上为离线编译数据，切换版本后需重新完整编译以更新报告。
+- Quartus 目标为 10M08SAM153C8G、12 MHz、42 个引脚。资源报告见 output_files 中的 fit.summary，时序裕量见 sta.summary。本机 Quartus Lite 25.1 编译含沙箱手机同步的版本，使用 7,425 / 8,064 个逻辑单元、40 / 42 个 M9K 和 9 / 48 个 9 位乘法器单元。
 - 重要警告 16562 要求核对单电源功耗。pow.summary 的估算置信度低，缺少板级热模型及实测翻转率。其余警告涉及只读存储器未使用的写端口、LogicLock 授权及 3.3 V 接口要求。
-- 十组仿真见 results。`tb_datapaths` 对照原坐标公式、三路独立落体积分器及整数速度参考模型。tb_extra 验证新增功能，tb_board 包含四向倾斜、EEPROM 与自定义关卡，tb_maze 验证三张预设图。tb_phone 验证串口和手机按键，tb_ui 输出 19 张彩屏场景。其他四组覆盖输入、传感器、物理和显示。
+- 十一组仿真见 results。tb_sandbox 验证材质、控制、时标和存档隔离。`tb_datapaths` 对照原坐标公式、三路独立落体积分器及整数速度参考模型。tb_extra 验证新增功能，tb_board 包含四向倾斜、EEPROM 与自定义关卡，tb_maze 验证三张预设图。tb_phone 验证串口和手机按键，tb_ui 输出 21 张彩屏场景。其他四组覆盖输入、传感器、物理和显示。
 - 测试以仿真串口应答代替实物 ESP。Java 使用仿真实际输出的 22 字节应答做交叉验证，同时检查损坏帧、重力映射、角速度方向和漂移校正。已验证 APK 签名和对齐，未安装到实体手机或模拟器，未下载到实体板。
 - PowerShell 7 中使用 `./run_sim.ps1` 复测。脚本通过 `-L lpm_ver` 加载 Intel 乘法器仿真库。默认工具目录为 D:/FPGA/questa_fse/win64，可传入 -ToolDir。安卓构建和联调步骤见 Android.md。

@@ -20,7 +20,9 @@ module phone_link #(
     input [1:0] selection,
     input [2:0] landed,
     input maze, input [31:0] maze_digits,
-    input [63:0] walls,input [7:0] settings,output [3:0] extra_key
+    input [63:0] walls,input [7:0] settings,output [3:0] extra_key,
+    input sandbox, input [6:0] spawn, input [11:0] cfg, input [15:0] hud,
+    output [6:0] addr_phone, input [2:0] tile_phone
 );
     wire ready, sending, valid, payload, ok, error, prompt, reboot, request, online;
     wire [7:0] outgoing, incoming, serial;
@@ -46,12 +48,46 @@ module phone_link #(
         detail={scores,moon,mars,earth};
         if (maze) detail={settings,walls[serial[2:0]*8+:8],maze_digits};
     end
-    wire [7:0] flags = {1'b0,maze,calibrating,offline,demo,phone,started,mode};
-    wire [167:0] snapshot = {
+    // 每个请求读取半行。同步 RAM 先给地址，再等一拍，依次收五格。
+    // 在 ESP 返回发送提示符前完成，不占用碰撞检测或 LCD 的读口。
+    reg [3:0] column;
+    reg [2:0] remaining;
+    reg [14:0] cells;
+    assign addr_phone={serial[3:1],column};
+    always @(posedge clk) begin
+        if (rst) begin
+            column<=0;
+            remaining<=0;
+            cells<=0;
+        end else if (request) begin
+            column<=0;
+            if (serial[0]) column<=5;
+            remaining<=6;
+        end else if (remaining!=0) begin
+            remaining<=remaining-1'b1;
+            column<=column+1'b1;
+            if (remaining<=5) cells<={tile_phone,cells[14:3]};
+        end
+    end
+
+    wire [7:0] flags = {sandbox,maze,calibrating,offline,demo,phone,started,mode};
+    reg [167:0] snapshot;
+    always @* begin
+        snapshot = {
         3'b0,selection,landed,detail,
         vy[15:0],vx[15:0],graph(gy),graph(gx),y,7'b0,x,
         4'b0,status,flags,serial,"L","G"
-    };
+        };
+        // 沙箱沿用 22 字节帧。普通模式的字段不变，只有 flags[7] 为 1 时复用。
+        if (sandbox) begin
+            snapshot[4*8+:8]={cfg[11:8],settings[3:0]};
+            snapshot[6*8+:8]={spawn,x[8]};
+            snapshot[8*8+:16]=hud;
+            snapshot[14*8+:32]=maze_digits;
+            snapshot[18*8+:16]={1'b0,cells};
+            snapshot[20*8+:8]=cfg[7:0];
+        end
+    end
     esp_server #(.BOOT(BOOT),.TIMEOUT(TIMEOUT)) server(
         clk,rst,ok,error,prompt,reboot,request,ready,owner,snapshot,sending,outgoing,online
     );

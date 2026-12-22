@@ -17,7 +17,8 @@ import static cn.gravitylab.step.LabPanel.*;
 public final class MainActivity extends Activity implements SensorEventListener, Channel.Listener {
     private LinearLayout root;
     private TextView link, state, note, parameters;
-    private LinearLayout history, tune, maps;
+    private LinearLayout history, tune, maps, sandboxBar;
+    private Button enterBox,boxMode,boxAction,boxPause;
     private Button back,forward,parameter,edit,accept,speaker;
     private Button connect, control, wifi;
     private final Button[] keys = new Button[4];
@@ -140,6 +141,11 @@ public final class MainActivity extends Activity implements SensorEventListener,
         control=button(row(13),"开启手机倾斜",0);
         LinearLayout pad=row(9);
         for (int i=0;i<4;i++) keys[i]=button(pad,"",1<<i);
+        sandboxBar=row(8);
+        enterBox=button(sandboxBar,"K9  物理沙箱",41);
+        boxAction=button(sandboxBar,"K7  放置",39);
+        boxPause=button(sandboxBar,"K5  暂停",37);
+        boxMode=button(sandboxBar,"K12  调参",44);
         history=row(8);
         button(history,"K5\n暂停",37);
         button(history,"K6\n回溯",38);
@@ -169,9 +175,47 @@ public final class MainActivity extends Activity implements SensorEventListener,
         if (enabled) b.setAlpha(1f);
         else b.setAlpha(0.42f);
     }
+    private void showButton(Button button,boolean visible) {
+        if (visible) button.setVisibility(View.VISIBLE);
+        else button.setVisibility(View.GONE);
+    }
+
+    private void sandboxKeys(Board b) {
+        sandboxBar.setVisibility(View.VISIBLE);
+        Board.Sandbox s=b.box;
+        enterBox.setText("K9  物理沙箱");
+        enable(enterBox,!b.calibrating);
+        showButton(boxMode,s!=null && s.editing);
+        showButton(boxPause,s!=null && !s.editing);
+        showButton(boxAction,s!=null && ((s.editing && !s.adjusting) || s.paused));
+        if (s==null) return;
+        tune.setVisibility(View.VISIBLE);
+        parameters.setVisibility(View.VISIBLE);
+        parameters.setText(b.parameters());
+        enterBox.setText("K9  编辑");
+        boxPause.setText("K5  暂停");
+        if (s.paused) boxPause.setText("K5  继续");
+        boxAction.setText("K7  单步");
+        back.setText("上一档");
+        forward.setText("下一档");
+        parameter.setText("K15  切项");
+        showButton(parameter,!s.editing || s.adjusting);
+        if (s.editing) {
+            enterBox.setText("K9  运行");
+            boxAction.setText("K7  放置");
+            boxMode.setText("K12  调参");
+            if (s.adjusting) boxMode.setText("K12  选格");
+            else {
+                back.setText("K10  上一格");
+                forward.setText("K11  下一格");
+            }
+        }
+    }
+
     private void render(Board b,String info) {
         boolean same=board!=null && b!=null && board.flags==b.flags && board.status==b.status &&
             board.selection==b.selection && board.landed==b.landed && board.settings==b.settings;
+        if (same && b.box!=null) same=board.box.hud==b.box.hud && board.box.config==b.box.config;
         board=b;
         panel.present(b);
         boolean online=b!=null;
@@ -200,7 +244,12 @@ public final class MainActivity extends Activity implements SensorEventListener,
             if (b.demo) source="SW4 拨码";
             state.setText(source+"   /   "+b.stateName());
             paint(connect,EDGE,WHITE);
-            if (trial) note.setText("K2 同时释放三球，K4 切换数码管显示。\nK3 进入迷宫挑战。");
+            if (b.box!=null) {
+                if (b.box.adjusting) note.setText("K15 切换参数，上一档或下一档修改数值。K12 返回选格。");
+                else if (b.box.editing) note.setText("K4 换工具，前后移动选格，K7 放置。金框内不能砌墙。\nK9 运行，K3 退出。沙箱地图仅在本次通电期间保留。");
+                else note.setText("K4 切换重力，固定重力时忽略倾斜。K2 重开后应用初速。\nK5 暂停后可按 K7 单步推进 0.01 秒。");
+            }
+            else if (trial) note.setText("K2 同时释放三球，K4 切换数码管显示。\nK3 进入迷宫挑战。");
             else if (b.maze && b.status==6) note.setText("前后移选择格子，K7 切换墙。退出编辑后，按底板 K16 保存。");
             else if (b.maze && b.status==2) note.setText("每次回退或前进约 0.04 秒。K7 从当前位置继续，练习局不计入榜单。");
             else if (b.maze && b.ranking()) note.setText("再按排行榜切换名次，第三名之后返回游戏。底板 K16 保存全部成绩。");
@@ -222,12 +271,14 @@ public final class MainActivity extends Activity implements SensorEventListener,
         enable(control,online && !b.demo && !b.calibrating && (armed || (!trial && hasSample)));
         int visible=View.GONE;
         if (online && b.maze) visible=View.VISIBLE;
+        sandboxBar.setVisibility(View.GONE);
         history.setVisibility(visible);
         tune.setVisibility(visible);
         maps.setVisibility(visible);
         parameters.setVisibility(visible);
         if (online && b.maze) {
             boolean editing=b.status==6, seek=b.status==2;
+            showButton(parameter,true);
             enable(edit,b.selection==3);
             edit.setText("编辑");
             accept.setText("K7\n继续");
@@ -249,6 +300,7 @@ public final class MainActivity extends Activity implements SensorEventListener,
             if ((b.settings&2)!=0) speaker.setText("开声音");
             parameters.setText(b.parameters());
         }
+        if (online && !trial && !b.maze) sandboxKeys(b);
         String one="校准",two="回中",three="实验",four="—";
         if (trial) {
             one="—";
@@ -262,6 +314,15 @@ public final class MainActivity extends Activity implements SensorEventListener,
             two="重来";
             three="实时";
             four="换关";
+        }
+        if (online && b.box!=null) {
+            two="重开";
+            three="退出";
+            four="重力";
+            if (b.box.editing) {
+                two="—";
+                four="工具";
+            }
         }
         String[] text={one,two,three,four};
         for (int i=0;i<4;i++) {
