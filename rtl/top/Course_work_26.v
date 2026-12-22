@@ -100,9 +100,12 @@ module Course_work_26 #(
     wire [11:0] cfg;
     wire [15:0] hud;
     wire scene_active=maze || sandbox;
+    wire [6:0] anchor;
+    wire rope_enabled,attached;
     wire [6:0] addr_phone;
     wire [2:0] tile_phone;
     lab_panel extras(
+        .anchor(anchor),.anchored(rope_enabled),
         .addr_phone(addr_phone),.tile_phone(tile_phone),
         .sandbox(sandbox),.calibrating(calibrating),.cfg(cfg),.gravity(gravity),
         .spawn(spawn),.hud(hud),.tile_changed(tile_changed),
@@ -163,10 +166,11 @@ module Course_work_26 #(
         lcd_digits=view_digits;
         if (sandbox) begin
             commands={1'b0,actions[6],1'b0,actions[4]};
-            lcd_digits={16'd0,hud};
+            lcd_digits={rope_enabled,attached && rope_enabled,anchor,7'd0,hud};
         end
     end
     gravitylab_top #(.STEP_CYCLES(STEP_CYCLES)) lab(
+        .anchor(anchor),.anchored(rope_enabled),.tie(actions[5]),.cut(actions[7]),.attached(attached),
         .sandbox(sandbox),.spawn(spawn),.cfg(cfg),.gravity(gravity),
         .addr_a(addr_a),.addr_b(addr_b),.tile_a(tile_a),.tile_b(tile_b),
         .walls(walls),.friction(friction),.commands(commands),

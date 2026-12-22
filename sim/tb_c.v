@@ -23,7 +23,7 @@ module tb_c;
     wire [31:0] digits;
     gravitylab_top #(.STEP_CYCLES(4)) dut(cclk,rst,keys,gx,gy,valid,busy,done,
         req,paused,mode,sel,x,y,ey,my,ly,landed,steps,hit,,,,,,,,,64'd0,2'd1,4'd0,1'b0,1'b0,1'b0,1'b0,,,,,
-        1'b0,7'd0,12'd0,3'd0,,,3'd0,3'd0);
+        1'b0,7'd0,12'd0,3'd0,,,3'd0,3'd0,7'd0,1'b0,1'b0,1'b0,);
     result_view view(mode,sel,steps,x,y,digits);
     wire [7:0] leds,digit_n,segments;
     wire [8:0] s1,s2;

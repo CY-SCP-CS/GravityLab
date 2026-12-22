@@ -105,6 +105,23 @@ module scene_renderer(
             endcase
         end
     endfunction
+    // 沙箱才使用 LCD 数据的高 9 位，编辑预览连到起点而不是光标。
+    wire [8:0] pin_x={maze_digits[26:23],5'd16};
+    wire [7:0] pin_y={maze_digits[29:27],5'd0}+8'd40;
+    wire [8:0] end_x=maze_digits[15] ? {spawn[3:0],5'd16} : ball_x;
+    wire [7:0] end_y=maze_digits[15] ? {spawn[6:4],5'd0}+8'd40 : ball_y;
+    wire signed [9:0] rx=$signed({1'b0,end_x})-$signed({1'b0,pin_x});
+    wire signed [8:0] ry=$signed({1'b0,end_y})-$signed({1'b0,pin_y});
+    wire signed [9:0] qx=$signed({1'b0,px})-$signed({1'b0,pin_x});
+    wire signed [8:0] qy=$signed({1'b0,py})-$signed({1'b0,pin_y});
+    wire signed [18:0] area=qx*ry-qy*rx;
+    wire [9:0] width_x=rx<0 ? -rx : rx;
+    wire [8:0] width_y=ry<0 ? -ry : ry;
+    wire signed [10:0] thickness=$signed({1'b0,width_x})+$signed({2'b0,width_y});
+    wire in_x=(qx>=0 && px<=end_x) || (qx<=0 && px>=end_x);
+    wire in_y=(qy>=0 && py<=end_y) || (qy<=0 && py>=end_y);
+    wire thread_pixel=maze_digits[30] && in_x && in_y && area<=thickness && area>=-thickness;
+    wire pin_pixel=qx>=-3 && qx<=3 && qy>=-3 && qy<=3;
     wire [7:0] distance_sq = square(dx[3:0]) + square(dy[3:0]);
     wire [4:0] u = px[4:0] - center_x[4:0] + 5'd8;
     wire [4:0] v = py[4:0] - center_y[4:0] + 5'd8;
@@ -120,6 +137,7 @@ module scene_renderer(
             end
         end
         if (maze && py>=24 && py<216) rgb=maze_color;
+        if (sandbox && maze_digits[31] && thread_pixel) rgb=16'hffe0;
         if (sandbox && (py<24 || py>=216)) rgb=hud_color;
         if (dx<=8 && dy<=8 && distance_sq<=64) begin
             if (distance_sq>52) rgb = rim;
@@ -128,6 +146,8 @@ module scene_renderer(
             else if (diagonal<20) rgb = mid;
             else rgb = shade;
         end
+        // 光标停在锚点格上时也能立即看到 K6 放置结果。
+        if (sandbox && maze_digits[31] && pin_pixel) rgb=16'hfc60;
     end
 endmodule
 

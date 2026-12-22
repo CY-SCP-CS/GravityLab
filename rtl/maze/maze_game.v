@@ -16,10 +16,11 @@ module maze_game(
     output [1:0] playback, output [7:0] offset,
     output assisted,output impact,
     input sandbox, input [6:0] spawn, input [11:0] cfg,
-    output [6:0] addr_a,addr_b, input [2:0] tile_a,tile_b
+    output [6:0] addr_a,addr_b, input [2:0] tile_a,tile_b,
+    input [6:0] anchor, input anchored,tie,cut, output attached
 );
-    localparam IDLE=0, MOVE_X=1, MOVE_Y=2, CHECK=3;
-    reg [1:0] phase;
+    localparam IDLE=0, MOVE_X=1, MOVE_Y=2, CHECK=3, ROPE=4;
+    reg [2:0] phase;
     reg [16:0] x,y;
     reg [5:0] pause_ticks;
     reg moving;
@@ -33,6 +34,13 @@ module maze_game(
     // 沙箱暂停时 K7 单步，不移动历史指针，也不解除暂停。
     wire single_step=sandbox && playback==1 && commands==4'b0100;
     wire tick=!hold && !restore && (single_step || (step && playback==0 && commands==0));
+    wire rope_done;
+    wire signed [11:0] constrained_x,constrained_y;
+    rope_constraint tether(
+        .clk(clk),.clear(clear),.enabled(sandbox && anchored),.anchor(anchor),
+        .tie(tie),.cut(cut),.idle(phase==IDLE),.solving(phase==ROPE),
+        .x(x),.y(y),.vx(vx),.vy(vy),.attached(attached),.done(rope_done),
+        .out_x(constrained_x),.out_y(constrained_y));
     wire [99:0] snapshot={x,y,vx,vy,digits,quiet,pause_ticks};
     trail_ram trace(
         .clk(clk),.clear(clear),.tick(step),.won(won),.hold(hold),
@@ -113,9 +121,16 @@ module maze_game(
                         prior_material<=tile_a;
                         vx<=enter_pad && tile_a==5 ? 12'sd768 : updated_x;
                         vy<=enter_pad && tile_a==4 ? -12'sd768 : updated_y;
-                        phase<=MOVE_X;
+                        // K6 恰逢步进时也要用本步起点取长，不能多走一步自由运动。
+                        phase<=(attached || (sandbox && anchored && tie)) && !cut ? ROPE : MOVE_X;
                         if (tilted) moving<=1;
                     end
+                end
+                // 约束先修正本步位移，再执行原来的两轴墙体检测，绝不直接改写坐标。
+                ROPE: if (rope_done) begin
+                    vx<=constrained_x;
+                    vy<=constrained_y;
+                    phase<=MOVE_X;
                 end
                 MOVE_X: if (ready) begin
                     x<=next_position;

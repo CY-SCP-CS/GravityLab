@@ -7,6 +7,7 @@ module sandbox_control(
     output reg [6:0] spawn, output reg [2:0] gravity,
     // 每项两位，从低到高：初速 X/Y、摩擦、弹性、阻力、时标。
     output reg [11:0] cfg, output [15:0] hud,
+    output reg [6:0] anchor, output reg anchored,
     output write_cell, output reg [2:0] material
 );
     reg [2:0] tool, item;
@@ -25,6 +26,8 @@ module sandbox_control(
             sandbox<=0;
             editing<=0;
             adjusting<=0;
+            anchor<=0;
+            anchored<=0;
             spawn<={3'd2,4'd4};
             tool<=1;
             item<=2;
@@ -39,7 +42,16 @@ module sandbox_control(
             editing<=!editing;
             adjusting<=0;
         end else if (sandbox) begin
-            if (write_cell && tool==6) spawn<=cursor;
+            // 锚点独立于材质。移动起点到锚点格时删绳，避免零长约束。
+            if (write_cell && tool==6) begin
+                spawn<=cursor;
+                if (cursor==anchor) anchored<=0;
+            end
+            if (editing && press[7]) anchored<=0;
+            else if (editing && press[5] && cursor!=spawn && !(write_cell && tool==6)) begin
+                anchor<=cursor;
+                anchored<=1;
+            end
             if (press[3]) begin
                 if (editing) begin
                     if (tool==6) tool<=0;

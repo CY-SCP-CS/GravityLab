@@ -4,11 +4,18 @@
 
 工程已分模块登记 A、B、C 的 RTL。请勿重复加入之前的合并文件 gravity_ab.v。sim 和 sim/core 只供仿真，后者用于复现 C 的核心板拨码测试。原 QPF 和 QSF 已备份到本机工程的 backup_original。彩屏改造前的文件见本机 backup_before_color.zip。编译结果在 output_files，仿真日志在 results。
 
-## 新增功能
+## 版本与功能
 
-安卓 1.3 可查看和控制物理沙箱。请配套更新 SOF，详见 [Android.md](Android.md)。
+**当前工程 v1.4 · 安卓应用仍为 1.3**。详见 [版本更新记录](CHANGELOG.md)。
 
-[物理沙箱操作与验收](Sandbox.md)：实时页按 K9 进入，K9 切换编辑与运行，K3 只返回实时。地图和参数不写入 EEPROM。
+| 版本 | 主要改动 | 安卓端 |
+|---|---|---|
+| **v1.4** | FPGA 沙箱增加固定锚点、单摆、剪线和重新牵线，LCD 显示锚点与绳索 | 沿用 1.3，可查看球的位置；不显示绳索，也没有新增绳索按钮 |
+| **v1.3** | 新增单球物理沙箱、材质编辑、重力与运动参数；优化 FPGA 资源，扩展 ESP 通信 | [安卓 1.3](Android.md) 支持沙箱地图同步、编辑、运行、暂停和单步 |
+
+![v1.4 LCD 仿真：设置锚点、单摆暂停、剪线后继续运动](preview/rope_lcd.png)
+
+[物理沙箱操作与验收](Sandbox.md)：实时页按 K9 进入，K9 切换编辑与运行，K3 只返回实时。地图和参数不写入 EEPROM。沙箱内 K6 设锚点或重新牵线，K8 删除锚点或剪线；绳索仅在板载 LCD 显示，不需要更新安卓应用。
 
 [1.2 操作表与分步验收](Plus.md) 包括时间回溯、旋钮调参、第四关编辑、排行榜、EEPROM、蜂鸣器、LED 和 DAC。K16 会覆盖 EEPROM 的 0x80 至 0xC9。未确认原数据可覆盖前请勿按 K16。
 
@@ -128,8 +135,8 @@
 
 ## 验证记录
 
-- Quartus 目标为 10M08SAM153C8G、12 MHz、42 个引脚。资源报告见 output_files 中的 fit.summary，时序裕量见 sta.summary。本机 Quartus Lite 25.1 编译含沙箱手机同步的版本，使用 7,425 / 8,064 个逻辑单元、40 / 42 个 M9K 和 9 / 48 个 9 位乘法器单元。
+- Quartus 目标为 10M08SAM153C8G、12 MHz、42 个引脚。资源报告见 output_files 中的 fit.summary，时序裕量见 sta.summary。Quartus Lite 18.1 完整编译绳索版使用 7,990 / 8,064 个逻辑单元、40 / 42 个 M9K 和 21 / 48 个 9 位乘法器单元。
 - 重要警告 16562 要求核对单电源功耗。pow.summary 的估算置信度低，缺少板级热模型及实测翻转率。其余警告涉及只读存储器未使用的写端口、LogicLock 授权及 3.3 V 接口要求。
-- 十一组仿真见 results。tb_sandbox 验证材质、控制、时标和存档隔离。`tb_datapaths` 对照原坐标公式、三路独立落体积分器及整数速度参考模型。tb_extra 验证新增功能，tb_board 包含四向倾斜、EEPROM 与自定义关卡，tb_maze 验证三张预设图。tb_phone 验证串口和手机按键，tb_ui 输出 21 张彩屏场景。其他四组覆盖输入、传感器、物理和显示。
+- 十二组仿真见 results。`tb_rope` 验证单摆、剪线、重连和 LCD 显示。tb_sandbox 验证材质、控制、时标和存档隔离。`tb_datapaths` 对照原坐标公式、三路独立落体积分器及整数速度参考模型。tb_extra 验证新增功能，tb_board 包含四向倾斜、EEPROM 与自定义关卡，tb_maze 验证三张预设图。tb_phone 验证串口和手机按键，tb_ui 输出 21 张彩屏场景。其他四组覆盖输入、传感器、物理和显示。
 - 测试以仿真串口应答代替实物 ESP。Java 使用仿真实际输出的 22 字节应答做交叉验证，同时检查损坏帧、重力映射、角速度方向和漂移校正。已验证 APK 签名和对齐，未安装到实体手机或模拟器，未下载到实体板。
 - PowerShell 7 中使用 `./run_sim.ps1` 复测。脚本通过 `-L lpm_ver` 加载 Intel 乘法器仿真库。默认工具目录为 D:/FPGA/questa_fse/win64，可传入 -ToolDir。安卓构建和联调步骤见 Android.md。

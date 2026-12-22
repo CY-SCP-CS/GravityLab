@@ -16,7 +16,7 @@ module lab_panel(
     input calibrating, input [6:0] addr_a,addr_b,addr_lcd,
     output [2:0] tile_a,tile_b,tile_lcd,gravity,
     output sandbox,output [11:0] cfg,output [6:0] spawn,output [15:0] hud,
-    output tile_changed,
+    output tile_changed,output [6:0] anchor,output anchored,
     output left,right,hold,redraw,
     output [8:0] pointer_x,output [7:0] pointer_y,
     output [19:0] best,
@@ -50,6 +50,7 @@ module lab_panel(
     wire [2:0] material;
     assign editing=maze_editing || box_editing;
     sandbox_control box(
+        .anchor(anchor),.anchored(anchored),
         .clk(clk),.rst(rst),.mode(mode),.maze(maze),.busy(busy || clearing),
         .calibrating(calibrating),.click(click),.left(left),.right(right),
         .press(press),.cursor(box_cursor),.playback(playback),.sandbox(sandbox),

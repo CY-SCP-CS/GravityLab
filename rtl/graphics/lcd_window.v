@@ -63,7 +63,12 @@ module lcd_window(
         else if (dirty || (tile_changed && (pending_cell || maze_digits[11:9]==6))) redraw<=1;
         else if (poll) redraw<=0;
     end
-    assign full = redraw || sandbox!=old_sandbox || first || mode!=old_mode || maze!=old_maze || (maze && selection!=old_selection);
+    // 连接、剪断、换锚点或切换编辑模式时，清除旧线段；其余帧只扩展球的刷新框。
+    wire rope_change=sandbox && (maze_digits[31:23]!=old_digits[31:23] ||
+                     (maze_digits[31] && maze_digits[15]!=old_digits[15]));
+    wire [8:0] pin_x={old_digits[26:23],5'd16};
+    wire [7:0] pin_y={old_digits[29:27],5'd0}+8'd40;
+    assign full = rope_change || redraw || sandbox!=old_sandbox || first || mode!=old_mode || maze!=old_maze || (maze && selection!=old_selection);
     reg [8:0] from_x, to_x;
     reg [7:0] from_y, to_y;
     always @* begin
@@ -104,6 +109,12 @@ module lcd_window(
                     end else begin
                         top=to_y-8'd8;
                         bottom=from_y+8'd8;
+                    end
+                    if (sandbox && old_digits[30] && !old_digits[15]) begin
+                        if (left>pin_x) left=pin_x;
+                        if (right<pin_x) right=pin_x;
+                        if (top>pin_y) top=pin_y;
+                        if (bottom<pin_y) bottom=pin_y;
                     end
                 end
                 3: begin

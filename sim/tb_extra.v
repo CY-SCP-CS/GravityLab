@@ -31,7 +31,7 @@ module tb_extra;
         {vx[11],vx},{vy[11],vy},updated_x,updated_y,tilted,1'b0,1'b0,7'd0,5'd0);
     maze_game game(clk,clear,step,2'd3,updated_x[11:0],updated_y[11:0],x,y,vx,vy,digits,won,trapped,
         walls,tilted,keys,left,right,hold,state,offset,assisted,impact,
-        1'b0,7'd0,12'd0,,,3'd0,3'd0);
+        1'b0,7'd0,12'd0,,,3'd0,3'd0,7'd0,1'b0,1'b0,1'b0,);
     task advance;
         begin step=1; cycle; step=0; repeat(5) cycle; end
     endtask

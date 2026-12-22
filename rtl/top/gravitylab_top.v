@@ -13,7 +13,8 @@ module gravitylab_top #(parameter integer STEP_CYCLES=120000)(
     input left,right,hold,editing,
     output [1:0] playback,output [7:0] offset,output assisted,impact,
     input sandbox, input [6:0] spawn, input [11:0] cfg, input [2:0] gravity,
-    output [6:0] addr_a,addr_b, input [2:0] tile_a,tile_b
+    output [6:0] addr_a,addr_b, input [2:0] tile_a,tile_b,
+    input [6:0] anchor, input anchored,tie,cut, output attached
 );
     wire reset_ball,start_trial,physics_tick;
     wire signed [19:0] x,y,live_vx,live_vy;
@@ -97,6 +98,7 @@ module gravitylab_top #(parameter integer STEP_CYCLES=120000)(
     wire scene_tick=!sandbox ? physics_tick : cfg[11:10]==3 ? fast_tick :
                     physics_tick && (cfg[11] || (cfg[10] ? divider[0] : &divider));
     maze_game challenge(
+        .anchor(anchor),.anchored(anchored),.tie(tie),.cut(cut),.attached(attached),
         .sandbox(sandbox),.spawn(spawn),.cfg(cfg),.addr_a(addr_a),.addr_b(addr_b),
         .tile_a(tile_a),.tile_b(tile_b),
         .clk(clk), .clear(clear_scene), .step(scene_tick),

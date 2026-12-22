@@ -181,6 +181,7 @@ set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to wifi_tx
 
 set_global_assignment -name VERILOG_FILE rtl/maze/maze_axis.v
 set_global_assignment -name VERILOG_FILE rtl/maze/maze_game.v
+set_global_assignment -name VERILOG_FILE rtl/extra/rope.v
 set_global_assignment -name VERILOG_FILE rtl/maze/maze_paint.v
 set_global_assignment -name VERILOG_FILE rtl/maze/maze_score.v
 set_global_assignment -name VERILOG_FILE rtl/maze/maze_tile.v
