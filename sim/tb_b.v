@@ -6,7 +6,9 @@ module tb_b;
     wire hit,right_hit,ed,md,ld;
     wire [7:0] ey,my,ly;
     wire [15:0] es,ms,ls;
-    gravity_b dut(clk,rst,mode,reset_ball,start_trial,tick,valid,gx,gy,
+    wire signed [12:0] updated_x,updated_y;
+    motion_velocity velocity(clk,rst,valid,1'b0,2'd0,gx,gy,vx[12:0],vy[12:0],updated_x,updated_y,,1'b0,1'b0,7'd0,5'd0);
+    gravity_b dut(clk,rst,mode,reset_ball,start_trial,tick,updated_x,updated_y,
         x,y,vx,vy,hit,right_hit,ey,my,ly,es,ms,ls,ed,md,ld);
     always #5 clk=~clk;
     integer checks=0, errors=0, i,j,k,n,f;

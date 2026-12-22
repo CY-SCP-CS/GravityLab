@@ -9,7 +9,12 @@ module tb_maze;
     wire signed [11:0] vx,vy;
     wire [31:0] digits;
     wire won,trapped;
-    maze_game dut(clk,clear,tick,level,gx,gy,x,y,vx,vy,digits,won,trapped,64'd0,2'd1,4'd0,1'b0,1'b0,1'b0,,,,);
+    wire signed [12:0] updated_x,updated_y;
+    wire tilted;
+    motion_velocity velocity(clk,clear,1'b1,1'b1,2'd1,gx,gy,
+        {vx[11],vx},{vy[11],vy},updated_x,updated_y,tilted,1'b0,1'b0,7'd0,5'd0);
+    maze_game dut(clk,clear,tick,level,updated_x[11:0],updated_y[11:0],x,y,vx,vy,digits,won,trapped,64'd0,tilted,4'd0,1'b0,1'b0,1'b0,,,,,
+        1'b0,7'd0,12'd0,,,3'd0,3'd0);
     always #5 clk=!clk;
     // 对外可见球心的四角独立采样，检查是否穿透地图墙体。
     wire [8:0] left=x-9'd8, right=x+9'd8;

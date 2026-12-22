@@ -6,6 +6,8 @@
 
 ## 新增功能
 
+[物理沙箱操作与验收](Sandbox.md)：实时页按 K9 进入，K9 切换编辑与运行，K3 只返回实时。地图和参数不写入 EEPROM。
+
 [1.2 操作表与分步验收](Plus.md) 包括时间回溯、旋钮调参、第四关编辑、排行榜、EEPROM、蜂鸣器、LED 和 DAC。K16 会覆盖 EEPROM 的 0x80 至 0xC9。未确认原数据可覆盖前请勿按 K16。
 
 ## 迷宫挑战
@@ -47,9 +49,11 @@
 
 ### 重新编译彩屏工程
 
-保持 `assets/ui_map.mem`、`assets/ui_tiles.hex`、`assets/palette.hex` 和 `assets/labels.hex` 与源码在同一工程内。保留 QSF 的 `Single Image with ERAM`，使字库随配置装入片上存储器。正常使用无需 Python。要调整文字或配色，可在 Windows 上用 Python 3 和 Pillow 运行 `python tools/build_ui.py`，所用字体为微软雅黑、Segoe UI 和 Consolas。调整图块地址或状态编号时，同时修改 `rtl/graphics/ui_background.v` 和 `rtl/app/ui_status.v`。生成字库后重新完整编译。
+保留整个 `assets/` 目录。背景读取 `ui_map.mem`、`ui_row_index.hex`、`ui_row_dict.hex`、`ui_row_tail.hex` 和 `palette.hex`，状态文字读取 `labels.hex`。保留 QSF 的 `Single Image with ERAM`，使字库随配置装入片上存储器。正常使用无需 Python。要调整文字或配色，可在 Windows 上用 Python 3 和 Pillow 运行 `python tools/build_ui.py`，所用字体为微软雅黑、Segoe UI 和 Consolas。调整图块地址或状态编号时，同时修改 `rtl/graphics/ui_background.v` 和 `rtl/app/ui_status.v`。生成字库后重新完整编译。
 
-工程包内 preview 目录是仿真像素的三倍整数放大图，非上板照片。tb_ui 对不同状态送入测试值，用于核对排版和像素。真实整机的时间来自三路 drop_trial 计数器。
+`ui_tiles.hex` 是压缩前的参考图块，仅用于生成和仿真。运行 `python tools/build_ui.py --pack-only` 可直接从它重建三份行字典文件，不需要 Pillow 或字体。完整绘制脚本也会自动压缩。8,192 行图块中有 2,553 种不同的行；字典按 2,048 + 512 行分组，超过 2,560 种时脚本会报错，需同时调整生成器和 RTL。背景查表需三拍，`tb_ui` 对照原图块检查每个像素的颜色索引。
+
+工程包内 preview 目录是仿真像素的三倍整数放大图，非上板照片。tb_ui 对不同状态送入测试值，用于核对排版和像素。真实整机由 `drop_trials` 共用步数计算三球位置，各球落地后分别停表。
 
 ## 目前能做什么
 
@@ -79,14 +83,20 @@
 | 拨码及失联处理 | [input_select.v](rtl/app/input_select.v) 和 [sensor_monitor.v](rtl/app/sensor_monitor.v) | 一个选择输入源，另一个检测数据过期和校准超时 |
 | 按键、模式和计时 | [lab_ctrl.v](rtl/app/lab_ctrl.v) | key_scan 只产生按键事件，由这里解释 K1 至 K4，并控制 physics_tick |
 | 传感器和运动怎样交接 | [gravitylab_top.v](rtl/top/gravitylab_top.v) | 校准期间清除旧加速度，向显示模块输出整数坐标及选中对象的步数 |
-| 速度、摩擦、限速 | [physics_core.v](rtl/motion/physics_core.v) | sensor_valid 有效时接收 gx、gy。低 8 位是小数。例如 32 表示 0.125 |
+| 速度、摩擦、限速 | [physics_core.v](rtl/motion/physics_core.v) | `motion_velocity` 共享两轴 Q8 速度更新；自由运动用最新有效采样，迷宫用当前输入和四档摩擦 |
 | 墙面反弹 | [collision_unit.v](rtl/motion/collision_unit.v) | 单独处理一个方向，水平和竖直各用一次 |
-| 落体实验 | [gravity_b.v](rtl/motion/gravity_b.v) 和 [drop_trial.v](rtl/motion/drop_trial.v) | 三个实例各自保存速度、位移和步数 |
+| 落体实验 | [gravity_b.v](rtl/motion/gravity_b.v) 和 [drop_trial.v](rtl/motion/drop_trial.v) | 三球轮流计算下一步位置，在同一 physics_tick 更新位置和成绩 |
 | 球的颜色、局部刷新 | [scene_renderer.v](rtl/graphics/scene_renderer.v) 和 [lcd_window.v](rtl/graphics/lcd_window.v) | 前者计算像素颜色，后者圈出包含新旧球心的刷新范围 |
 | 屏幕通信 | [lcd_if.v](rtl/driver/lcd_if.v) 和 [spi_byte.v](rtl/driver/spi_byte.v) | 前者锁存画面并安排命令和像素，后者只发一个字节 |
 | 数码管及指示灯 | [result_view.v](rtl/app/result_view.v)、[seg_display.v](rtl/driver/seg_display.v)、[status_led.v](rtl/app/status_led.v) | 数值格式、扫描与串行输出、LED 状态分别处理 |
 
 各模块仍需遵守相同的单位和时序。若更换屏幕尺寸或球半径，要同时核对运动边界、像素绘制和 LCD 刷新区。若更改主频，要同步调整时序文件、分频、采样和超时参数。
+
+### 硬件复用与节拍
+
+- LCD 的自由球与三球纵坐标使用四个有符号 9×9 `lpm_mult`，取乘积的第 15 至 8 位，无流水延迟。迷宫直接使用原坐标。
+- 三球从静止同时出发，第 n 步的两倍位移为 `A*n*n`（Q16）。分时单元共用平方和系数乘法，先暂存地球、火星结果，再保持月球结果等待节拍。当前常数下月球最后落地（247 步），共用计数为 8 位。改变加速度或高度时需复核这两个条件。`gravitylab_top` 将 `STEP_CYCLES` 传给 `gravity_b`；小于 3 时保留并行积分器以兼容快速仿真，板级周期 120000 不生成并行分支。
+- 自由运动和迷宫共用顶层选出的 X/Y 速度，统一完成加速度叠加、摩擦和限速。两种模式分别限速 8 和 3 像素/步，边界反弹和迷宫墙体检测仍独立，回溯快照格式不变。
 
 ## 板载模式上板顺序
 
@@ -116,8 +126,8 @@
 
 ## 验证记录
 
-- Quartus 目标为 10M08SAM153C8G、12 MHz、42 个引脚。资源报告见 output_files 中的 fit.summary，时序裕量见 sta.summary。片上 M9K 块已用满，扩展字库或历史长度前需先重新规划存储。
+- Quartus 目标为 10M08SAM153C8G、12 MHz、42 个引脚。资源报告见 output_files 中的 fit.summary，时序裕量见 sta.summary。Quartus Lite 18.1 本地完整编译：采用行字典后，M9K 从 42/42 降至 32/42，LE 从 7,751 降至 7,727。在此基础上依次改用 LCD 硬件乘法、三球分时计算、共享速度更新，整机 LE 分别为 7,606、7,266、6,816。最终占用 1,951 个寄存器、32 个 M9K 和 7/48 个 9 位乘法器单元，主时钟最小 Setup/Hold 裕量为 41.447/0.088 ns。以上为离线编译数据，切换版本后需重新完整编译以更新报告。
 - 重要警告 16562 要求核对单电源功耗。pow.summary 的估算置信度低，缺少板级热模型及实测翻转率。其余警告涉及只读存储器未使用的写端口、LogicLock 授权及 3.3 V 接口要求。
-- 九组仿真见 results。tb_extra 验证新增功能，tb_board 包含四向倾斜、EEPROM 与自定义关卡，tb_maze 验证三张预设图。tb_phone 验证串口和手机按键，tb_ui 输出 19 张彩屏场景。其他四组覆盖输入、传感器、物理和显示。
+- 十组仿真见 results。`tb_datapaths` 对照原坐标公式、三路独立落体积分器及整数速度参考模型。tb_extra 验证新增功能，tb_board 包含四向倾斜、EEPROM 与自定义关卡，tb_maze 验证三张预设图。tb_phone 验证串口和手机按键，tb_ui 输出 19 张彩屏场景。其他四组覆盖输入、传感器、物理和显示。
 - 测试以仿真串口应答代替实物 ESP。Java 使用仿真实际输出的 22 字节应答做交叉验证，同时检查损坏帧、重力映射、角速度方向和漂移校正。已验证 APK 签名和对齐，未安装到实体手机或模拟器，未下载到实体板。
-- PowerShell 7 中使用 ./run_sim.ps1 复测。默认工具目录为 D:/FPGA/questa_fse/win64，可传入 -ToolDir。安卓构建和联调步骤见 Android.md。
+- PowerShell 7 中使用 `./run_sim.ps1` 复测。脚本通过 `-L lpm_ver` 加载 Intel 乘法器仿真库。默认工具目录为 D:/FPGA/questa_fse/win64，可传入 -ToolDir。安卓构建和联调步骤见 Android.md。

@@ -25,8 +25,13 @@ module tb_extra;
     wire [31:0] digits;
     wire won,trapped,assisted,impact;
     wire [1:0] state;
-    maze_game game(clk,clear,step,2'd3,20'sd40,20'sd0,x,y,vx,vy,digits,won,trapped,
-        walls,friction,keys,left,right,hold,state,offset,assisted,impact);
+    wire signed [12:0] updated_x,updated_y;
+    wire tilted;
+    motion_velocity velocity(clk,clear,1'b1,1'b1,friction,20'sd40,20'sd0,
+        {vx[11],vx},{vy[11],vy},updated_x,updated_y,tilted,1'b0,1'b0,7'd0,5'd0);
+    maze_game game(clk,clear,step,2'd3,updated_x[11:0],updated_y[11:0],x,y,vx,vy,digits,won,trapped,
+        walls,tilted,keys,left,right,hold,state,offset,assisted,impact,
+        1'b0,7'd0,12'd0,,,3'd0,3'd0);
     task advance;
         begin step=1; cycle; step=0; repeat(5) cycle; end
     endtask

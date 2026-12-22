@@ -17,7 +17,8 @@ module lcd_if #(
     output reg rst_n, cs_n,
     output sck, mosi,
     output reg dc,
-    input maze, input [31:0] maze_digits,input [63:0] walls,input dirty
+    input maze, input [31:0] maze_digits,input [63:0] walls,input dirty,
+    input sandbox,tile_changed,input [6:0] spawn,output [6:0] addr_lcd,input [2:0] tile_lcd
 );
     localparam RESET=0, RECOVER=1, INIT=2, WAKE=3, IDLE=4,
                HEADER=5, PIXEL_HIGH=6, PIXEL_LOW=7;
@@ -33,6 +34,7 @@ module lcd_if #(
     wire [7:0] top, bottom;
     wire busy, refresh;
     lcd_window window(.walls(walls),.dirty(dirty),
+        .sandbox(sandbox),.tile_changed(tile_changed),.spawn(spawn),.addr_lcd(addr_lcd),.tile_lcd(tile_lcd),
         .maze(maze),.maze_digits(maze_digits),
         .clk(clk), .rst(rst), .poll(!busy && state==IDLE),
         .mode(mode), .demo(demo), .x(x), .y(y), .ey(ey), .my(my), .ly(ly),

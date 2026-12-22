@@ -9,11 +9,14 @@ module scene_renderer(
     input [1:0] selection,
     input [2:0] landed,
     input [23:0] scores,
-    output reg [15:0] rgb
+    output reg [15:0] rgb,
+    input sandbox,input [6:0] spawn,output [6:0] addr_lcd,input [2:0] tile_lcd
 );
     wire [15:0] background;
     wire [15:0] maze_color;
-    maze_paint field(selection,px,py,maze_color,walls);
+    maze_paint field(selection,px,py,maze_color,walls,sandbox,spawn,addr_lcd,tile_lcd);
+    wire [15:0] hud_color;
+    sandbox_hud strip(clk,px,py,maze_digits[15:0],hud_color);
     ui_background backdrop(
         .maze(maze), .maze_digits(maze_digits),
         .clk(clk), .mode(mode), .demo(demo), .restart_label(restart_label), .px(px), .py(py),
@@ -117,6 +120,7 @@ module scene_renderer(
             end
         end
         if (maze && py>=24 && py<216) rgb=maze_color;
+        if (sandbox && (py<24 || py>=216)) rgb=hud_color;
         if (dx<=8 && dy<=8 && distance_sq<=64) begin
             if (distance_sq>52) rgb = rim;
             else if ((u>=4 && u<=6 && v>=4 && v<=6) || (u==7 && v==4)) rgb = 16'hffff;
@@ -125,4 +129,50 @@ module scene_renderer(
             else rgb = shade;
         end
     end
+endmodule
+
+// 每段 32×16；状态和参数只在窗口开始时更新，底栏跟随编辑/运行切换。
+module sandbox_hud(input clk,input [8:0] px,input [7:0] py,input [15:0] hud,output [15:0] color);
+    wire edit,adjust,calibrating;
+    wire [1:0] playback,value;
+    wire [2:0] tool,gravity,item;
+    assign {edit,adjust,playback,tool,gravity,item,value,calibrating}=hud;
+    wire [3:0] slot=px[8:5];
+    reg [5:0] label;
+    always @* begin
+        if (py>=216 && !edit) case(slot)
+            3: label=7;   // K4 重力
+            4: label=58;  // K5 暂停
+            5: label=59;
+            7: label=1;   // K9 编辑
+            8: label=61;  // K2 重置
+            9: label=60;
+            default: label={2'b11,slot};
+        endcase
+        else if (py>=216) label={2'b11,slot};
+        else case(slot)
+            0: label=0;
+            1: label=calibrating ? 6'd5 : edit ? (adjust ? 6'd2 : 6'd1) : playback!=0 ? 6'd4 : 6'd3;
+            2: label=6;
+            3: label={3'b001,tool};
+            4: label=7;
+            5: label={3'b010,gravity};
+            6: label={3'b011,item};
+            7: case(item)
+                0,1: label={4'b1000,value};
+                3: label={4'b1010,value};
+                5: label={4'b1011,value};
+                default: label={4'b1001,value};
+            endcase
+            8: label=30;
+            default: label=31;
+        endcase
+    end
+    wire [3:0] line=py[3:0]-(py>=216 ? 4'd12 : 4'd4);
+    reg font [0:32767];
+    initial $readmemb("assets/sandbox_hud.mem",font);
+    reg ink;
+    always @(posedge clk) ink<=font[{label,line,px[4:0]}];
+    wire visible=(py>=4 && py<20) || (py>=220 && py<236);
+    assign color=ink && visible ? (slot[0] ? 16'h57ff : 16'hffff) : 16'h10e6;
 endmodule

@@ -27,13 +27,29 @@ module tb_ui;
         if (maze) panel_status=maze_state;
     end
     reg [63:0] walls=0;
-    scene_renderer screen(.walls(walls),
+    // 模拟与地图 RAM 相同的一拍同步读，覆盖全部材质与起点。
+    reg box=0;
+    wire [6:0] map_addr;
+    reg [2:0] sample;
+    always @(posedge clk) case(map_addr)
+        7'h12,7'h22,7'h32,7'h37,7'h38: sample<=1;
+        7'h13,7'h14,7'h15: sample<=2;
+        7'h27,7'h28: sample<=3;
+        7'h44,7'h45: sample<=4;
+        7'h33: sample<=5;
+        default: sample<=0;
+    endcase
+    scene_renderer screen(.sandbox(box),.spawn(7'h24),.addr_lcd(map_addr),.tile_lcd(sample),.walls(walls),
         .maze(maze),.maze_digits(maze_digits),
         .clk(clk),.mode(mode),.demo(demo),.restart_label(started),.px(px),.py(py),.ball_x(ball_x),.ball_y(ball_y),
         .earth_y(ey),.mars_y(my),.moon_y(ly),.coord_x(coord_x),.coord_y(coord_y),
         .status(panel_status),.selection(selection),.landed(landed),
         .scores({8'd247,8'd163,8'd101}),.rgb(rgb)
     );
+    // 仅在仿真中读原始图块，按当前列独立检查解压后的颜色索引（包括被球遮挡的背景）。
+    reg [31:0] raw_rows [0:8191];
+    initial $readmemh("assets/ui_tiles.hex", raw_rows);
+    wire [31:0] raw_row = raw_rows[{screen.backdrop.tile,screen.backdrop.line_q}];
     task check_status;
         input [3:0] expected;
         begin
@@ -55,7 +71,15 @@ module tb_ui;
                     px=i;
                     py=j;
                     repeat (3) @(negedge clk);
+                    if (screen.backdrop.ink !== raw_row[px[2:0]*4+:4]) begin
+                        $display("FAIL tile decode %0s x=%0d y=%0d",name,i,j);
+                        $finish;
+                    end
                     if (^rgb===1'bx) begin $display("FAIL invalid pixel"); $finish; end
+                    if (box && ((j==168 && (i==136 || i==151)) || (j==143 && i==112)) && rgb!==16'hffff) begin
+                        $display("FAIL sandbox arrow %0s x=%0d y=%0d",name,i,j);
+                        $finish;
+                    end
                     $fwrite(fd,"%04h",rgb);
                 end
                 $fwrite(fd,"\n");
@@ -130,6 +154,12 @@ module tb_ui;
         frame("results/seek.rgb565");
         maze_state=7; maze_digits=32'h00100965;
         frame("results/rank.rgb565");
+        box=1; maze_state=6; ball_x=208; ball_y=72;
+        maze_digits={16'd0,1'b1,1'b0,2'd0,3'd2,3'd0,3'd2,2'd0,1'b0};
+        frame("results/sandbox_edit.rgb565");
+        maze_state=13; ball_x=156; ball_y=120;
+        maze_digits={16'd0,1'b0,1'b0,2'd0,3'd2,3'd4,3'd3,2'd2,1'b0};
+        frame("results/sandbox_run.rgb565");
         $display("PASS tb_ui checks=%0d",checks);
         $finish;
     end

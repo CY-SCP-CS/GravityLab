@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-// 只读图块地图。每个单元 8x8，先查图块号，再查一行内的颜色索引。
+// 只读图块地图。每个单元 8x8，依次查图块号、行索引和行字典。
 // 外部给出的每个像素维持 34 个时钟，本模块在前几拍内完成查表。
 module ui_background(
     input clk, mode, demo, restart_label, maze,
@@ -158,23 +158,34 @@ module ui_background(
     end
 
     reg [9:0] tile_map [0:4095];
-    reg [31:0] tiles [0:8191];
+    reg [11:0] row_index [0:8191];
+    // 字典拆为 2048 行和 512 行，每行 8 个像素；按列寻址，仅读出一个颜色。
+    reg [3:0] row_dict [0:16383];
+    reg [3:0] row_tail [0:4095];
     reg [15:0] palette [0:15];
     // 每个图块号精确占 10 位，避免十六进制文件中多出的两个填充位。
     initial $readmemb("assets/ui_map.mem", tile_map);
-    initial $readmemh("assets/ui_tiles.hex", tiles);
+    initial $readmemh("assets/ui_row_index.hex", row_index);
+    initial $readmemh("assets/ui_row_dict.hex", row_dict);
+    initial $readmemh("assets/ui_row_tail.hex", row_tail);
     initial $readmemh("assets/palette.hex", palette);
     reg [9:0] tile;
-    reg [31:0] pixels;
+    reg [11:0] row_id;
+    reg [3:0] main_ink, tail_ink;
+    reg use_tail;
+    // 列号延迟两拍与行号对齐，第三个上升沿后像素有效。
     reg [2:0] line_q, offset_q, offset_qq;
     always @(posedge clk) begin
         tile <= tile_map[address];
         line_q <= line;
         offset_q <= px[2:0];
-        pixels <= tiles[{tile,line_q}];
+        row_id <= row_index[{tile,line_q}];
+        main_ink <= row_dict[{row_id[10:0],offset_qq}];
+        tail_ink <= row_tail[{row_id[8:0],offset_qq}];
+        use_tail <= row_id[11];
         offset_qq <= offset_q;
     end
-    wire [3:0] ink = pixels[offset_qq*4+:4];
+    wire [3:0] ink = use_tail ? tail_ink : main_ink;
     assign color = palette[ink];
 endmodule
 

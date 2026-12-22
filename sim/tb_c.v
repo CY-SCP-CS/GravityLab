@@ -22,7 +22,8 @@ module tb_c;
     wire [15:0] steps;
     wire [31:0] digits;
     gravitylab_top #(.STEP_CYCLES(4)) dut(cclk,rst,keys,gx,gy,valid,busy,done,
-        req,paused,mode,sel,x,y,ey,my,ly,landed,steps,hit,,,,,,,,,64'd0,2'd1,4'd0,1'b0,1'b0,1'b0,1'b0,,,,);
+        req,paused,mode,sel,x,y,ey,my,ly,landed,steps,hit,,,,,,,,,64'd0,2'd1,4'd0,1'b0,1'b0,1'b0,1'b0,,,,,
+        1'b0,7'd0,12'd0,3'd0,,,3'd0,3'd0);
     result_view view(mode,sel,steps,x,y,digits);
     wire [7:0] leds,digit_n,segments;
     wire [8:0] s1,s2;
@@ -92,7 +93,7 @@ module tb_c;
     reg [7:0] earth=80,mars=80,moon=80;
     wire rn,cs,sck,mosi,dc;
     lcd_if #(.RESET_CYCLES(4),.WAIT_CYCLES(6)) panel(clk,rst,md,bx,8'd120,
-        earth,mars,moon,switches,screen_status,selected,finished,{8'd247,8'd163,8'd101},rn,cs,sck,mosi,dc,1'b0,32'd0,64'd0,1'b0);
+        earth,mars,moon,switches,screen_status,selected,finished,{8'd247,8'd163,8'd101},rn,cs,sck,mosi,dc,1'b0,32'd0,64'd0,1'b0,1'b0,1'b0,7'd0,,3'd0);
     reg [8:0] rx;
     task read_byte;
         integer b;

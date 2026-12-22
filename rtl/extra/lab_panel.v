@@ -11,7 +11,11 @@ module lab_panel(
     output sync_n,sclk,sdi,
     output [63:0] walls,
     output reg [1:0] gain,friction,ranking,
-    output reg editing,mute,
+    output editing,output reg mute,
+    input calibrating, input [6:0] addr_a,addr_b,addr_lcd,
+    output [2:0] tile_a,tile_b,tile_lcd,gravity,
+    output sandbox,output [11:0] cfg,output [6:0] spawn,output [15:0] hud,
+    output tile_changed,
     output left,right,hold,redraw,
     output [8:0] pointer_x,output [7:0] pointer_y,
     output [19:0] best,
@@ -39,13 +43,26 @@ module lab_panel(
     assign pointer_x={column,5'd16};
     assign pointer_y={row,5'd0}+8'd40;
     wire busy,failed,stored;
+    reg maze_editing;
+    wire box_editing,adjusting,clearing;
+    wire [6:0] box_cursor={row,column};
+    wire [2:0] material;
+    assign editing=maze_editing || box_editing;
+    sandbox_control box(
+        .clk(clk),.rst(rst),.mode(mode),.maze(maze),.busy(busy || clearing),
+        .calibrating(calibrating),.click(click),.left(left),.right(right),
+        .press(press),.cursor(box_cursor),.playback(playback),.sandbox(sandbox),
+        .editing(box_editing),.adjusting(adjusting),.spawn(spawn),.gravity(gravity),
+        .cfg(cfg),.hud(hud),.write_cell(tile_changed),.material(material));
+    sandbox_map world(clk,rst,tile_changed,box_cursor,material,addr_a,addr_b,addr_lcd,
+                      tile_a,tile_b,tile_lcd,clearing);
     wire editor_key=press[8] && level==3 && maze && !busy;
-    wire dirty=editing && (click || press[6]) && !busy;
+    wire dirty=maze_editing && (click || press[6]) && !busy;
     wire finish=maze && won && !was_won && !assisted;
     assign hold=editing || ranking!=0 || busy;
     assign settings={gain,friction,channel,mute,drag_mode};
     lab_store memory(
-        .clk(clk),.rst(rst),.maze(maze),.save(press[15]),.edit_cell(dirty),
+        .clk(clk),.rst(rst),.maze(maze),.save(press[15] && maze),.edit_cell(dirty),
         .cursor(cursor),.level(level),.rank_no(ranking),.finish(finish),
         .elapsed(digits[19:0]),.walls(walls),.best(best),.busy(busy),
         .failed(failed),.stored(stored),.request(mem_req),.writing(mem_write),
@@ -57,7 +74,7 @@ module lab_panel(
     // 加载或写入结束后刷新整张图，避免在读取时切到第四关留下残影。
     assign redraw=dirty || (was_busy && !busy && level==3 && maze);
     wire hint=duration!=0;
-    wire adjust=!mode && !hold && playback==0;
+    wire adjust=!sandbox && !mode && !hold && playback==0;
     function [1:0] turn;
         input [1:0] old;
         input inc;
@@ -78,7 +95,7 @@ module lab_panel(
             drag_mode<=0;
             channel<=0;
             mute<=0;
-            editing<=0;
+            maze_editing<=0;
             ranking<=0;
             column<=1;
             row<=0;
@@ -106,13 +123,14 @@ module lab_panel(
                 display_kind<=3;
             end
             if (!maze || |press[3:0] || (press[15] && !busy)) begin
-                editing<=0;
+                maze_editing<=0;
                 ranking<=0;
                 drag_mode<=0;
             end else if (editor_key) begin
-                editing<=!editing;
+                maze_editing<=!editing;
                 ranking<=0;
-            end else if (editing) begin
+            end else if (!editing && press[11] && !busy) ranking<=ranking+1'b1;
+            if ((box_editing && !adjusting) || (maze_editing && maze && ~|press[3:0] && !press[8] && !press[15])) begin
                 if (right) begin
                     if (column==9) begin
                         column<=0;
@@ -126,7 +144,7 @@ module lab_panel(
                         else row<=row-1'b1;
                     end else column<=column-1'b1;
                 end
-            end else if (press[11] && !busy) ranking<=ranking+1'b1;
+            end
         end
     end
     reg [3:0] message;

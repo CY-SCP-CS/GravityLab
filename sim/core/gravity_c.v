@@ -25,7 +25,8 @@ module gravity_c #(
         .calib_req(req),.calib_busy(busy),.calib_done(done),.calibrating(calibrating),
         .mode(mode),.selection(selection),.ball_x(x),.ball_y(y),.hit(hit),
         .earth_y(ey),.mars_y(my),.moon_y(ly),.landed(landed),.steps(steps),.scores(),.started(),.vx(),.vy(),.maze(),.won(),.trapped(),.maze_digits(),.walls(64'd0),.friction(2'd1),.commands(4'd0),
-        .left(1'b0),.right(1'b0),.hold(1'b0),.editing(1'b0),.playback(),.offset(),.assisted(),.impact());
+        .left(1'b0),.right(1'b0),.hold(1'b0),.editing(1'b0),.playback(),.offset(),.assisted(),.impact(),
+        .sandbox(1'b0),.spawn(7'd0),.cfg(12'd0),.gravity(3'd0),.addr_a(),.addr_b(),.tile_a(3'd0),.tile_b(3'd0));
     wire [31:0] digits;
     result_view view(mode,selection,steps,x,y,digits);
     wire [6:0] left,right;

@@ -4,17 +4,19 @@
 module maze_game(
     input clk, clear, step,
     input [1:0] level,
-    input signed [19:0] gx, gy,
+    input signed [11:0] updated_x, updated_y,
     output [8:0] ball_x,
     output [7:0] ball_y,
     output reg signed [11:0] vx,vy,
     output [31:0] digits,
     output reg won,
     output trapped,
-    input [63:0] walls, input [1:0] friction,
+    input [63:0] walls, input tilted,
     input [3:0] commands, input left,right,hold,
     output [1:0] playback, output [7:0] offset,
-    output assisted,output impact
+    output assisted,output impact,
+    input sandbox, input [6:0] spawn, input [11:0] cfg,
+    output [6:0] addr_a,addr_b, input [2:0] tile_a,tile_b
 );
     localparam IDLE=0, MOVE_X=1, MOVE_Y=2, CHECK=3;
     reg [1:0] phase;
@@ -28,38 +30,16 @@ module maze_game(
     wire [3:0] quiet;
     wire [99:0] history;
     wire restore;
-    wire tick=step && !hold && playback==0 && commands==0 && !restore;
+    // 沙箱暂停时 K7 单步，不移动历史指针，也不解除暂停。
+    wire single_step=sandbox && playback==1 && commands==4'b0100;
+    wire tick=!hold && !restore && (single_step || (step && playback==0 && commands==0));
     wire [99:0] snapshot={x,y,vx,vy,digits,quiet,pause_ticks};
     trail_ram trace(
         .clk(clk),.clear(clear),.tick(step),.won(won),.hold(hold),
-        .pause_key(commands[0]),.seek_key(commands[1]),.resume_key(commands[2]),
+        .pause_key(commands[0]),.seek_key(commands[1]),.resume_key(commands[2] && !sandbox),
         .play_key(commands[3]),.left(left),.right(right),.snapshot(snapshot),
         .history(history),.restore(restore),.assisted(assisted),.state(playback),.offset(offset)
     );
-    // 四档摩擦，默认每步摩擦 8/256，限速 3 像素，便于在弯道前停下。
-    function signed [11:0] accelerate;
-        input signed [11:0] v;
-        input signed [19:0] a;
-        input [1:0] drag;
-        reg signed [13:0] next_speed;
-        reg signed [13:0] loss;
-        begin
-            case(drag)
-                0: loss=4;
-                1: loss=8;
-                2: loss=12;
-                default: loss=16;
-            endcase
-            next_speed=v+$signed(a[12:0]);
-            if (next_speed>loss) next_speed=next_speed-loss;
-            else if (next_speed< -loss) next_speed=next_speed+loss;
-            else next_speed=0;
-            if (next_speed>768) next_speed=768;
-            if (next_speed< -768) next_speed=-14'sd768;
-            accelerate=next_speed[11:0];
-        end
-    endfunction
-
     reg [16:0] along,across;
     reg signed [11:0] speed;
     always @* begin
@@ -75,10 +55,20 @@ module maze_game(
     wire [16:0] next_position;
     wire signed [11:0] next_speed;
     wire blocked;
-    maze_axis axis(level,walls,phase==MOVE_Y,along,across,speed,next_position,next_speed,blocked);
-    assign impact=blocked && (phase==MOVE_X || phase==MOVE_Y);
-    wire tilted=accelerate(0,gx,friction)!=0 || accelerate(0,gy,friction)!=0;
-    wire timing=(moving || tilted) && !won;
+    // 沙箱材质 RAM 为同步读：每轴先发地址、下一拍提交；原迷宫仍每轴一拍。
+    wire [6:0] corner_a;
+    wire [6:0] center={y[15:13],x[16:13]};
+    wire on_axis=phase==MOVE_X || phase==MOVE_Y;
+    assign addr_a=on_axis ? corner_a : center;
+    reg probed;
+    always @(posedge clk)
+        if (clear || !on_axis || probed) probed<=0;
+        else probed<=sandbox;
+    wire ready=!sandbox || probed;
+    maze_axis axis(level,walls,phase==MOVE_Y,along,across,speed,next_position,next_speed,blocked,
+                   sandbox,cfg[9:6],corner_a,addr_b,tile_a==1 || tile_b==1);
+    assign impact=blocked && on_axis && ready;
+    wire timing=(sandbox || moving || tilted) && !won;
     maze_score counter(clk,clear,tick,timing,impact,digits,restore,history[41:6],quiet);
 
     wire [1:0] tile;
@@ -93,14 +83,17 @@ module maze_game(
     maze_tile center_tile(level,x[16:13],y[16:13],tile);
     // 球心进入标志的中央 20×20 区域才触发，不因擦边误判。
     wire inside_pad=x[12:8]>=6 && x[12:8]<26 && y[12:8]>=6 && y[12:8]<26;
-    wire fall=phase==CHECK && inside_pad && marker==2;
+    wire fall=!sandbox && phase==CHECK && inside_pad && marker==2;
+    reg [2:0] prior_material;
+    wire enter_pad=sandbox && prior_material!=tile_a;
     always @(posedge clk) begin
         if (clear || fall) begin
             phase<=IDLE;
-            x<=17'd4096;
-            y<=17'd4096;
-            vx<=0;
-            vy<=0;
+            prior_material<=0;
+            x<=sandbox ? {spawn[3:0],13'd4096} : 17'd4096;
+            y<=sandbox ? {1'b0,spawn[6:4],13'd4096} : 17'd4096;
+            vx<=sandbox ? {{2{cfg[1]}},cfg[1:0],8'd0} : 12'sd0;
+            vy<=sandbox ? {{2{cfg[3]}},cfg[3:2],8'd0} : 12'sd0;
             won<=0;
             if (clear) begin
                 moving<=0;
@@ -117,24 +110,25 @@ module maze_game(
                 IDLE: if (tick && !won) begin
                     if (trapped) pause_ticks<=pause_ticks-1'b1;
                     else begin
-                        vx<=accelerate(vx,gx,friction);
-                        vy<=accelerate(vy,gy,friction);
+                        prior_material<=tile_a;
+                        vx<=enter_pad && tile_a==5 ? 12'sd768 : updated_x;
+                        vy<=enter_pad && tile_a==4 ? -12'sd768 : updated_y;
                         phase<=MOVE_X;
                         if (tilted) moving<=1;
                     end
                 end
-                MOVE_X: begin
+                MOVE_X: if (ready) begin
                     x<=next_position;
                     vx<=next_speed;
                     phase<=MOVE_Y;
                 end
-                MOVE_Y: begin
+                MOVE_Y: if (ready) begin
                     y<=next_position;
                     vy<=next_speed;
                     phase<=CHECK;
                 end
                 CHECK: begin
-                    if (inside_pad && marker==3) begin
+                    if (!sandbox && inside_pad && marker==3) begin
                         won<=1;
                         vx<=0;
                         vy<=0;

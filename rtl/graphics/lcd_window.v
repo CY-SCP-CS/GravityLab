@@ -13,7 +13,8 @@ module lcd_window(
     output reg refresh,
     output reg [8:0] left, right,
     output reg [7:0] top, bottom,
-    output [15:0] rgb
+    output [15:0] rgb,
+    input sandbox,tile_changed,input [6:0] spawn,output [6:0] addr_lcd,input [2:0] tile_lcd
 );
     reg old_maze;
     reg [31:0] old_digits;
@@ -28,28 +29,41 @@ module lcd_window(
     reg [7:0] old_y, old_earth, old_mars, old_moon, coord_y;
 
     // 保留原来的物理坐标和计时，仅把画面高度缩到文字栏之间。
-    wire [15:0] scaled = (y-8'd8)*16'd155;
-    reg [7:0] screen_y;
-    always @* begin
-        screen_y=8'd40 + scaled[15:8];
-        if (maze) screen_y=y;
+    // 用有符号 9×9 乘法保留减法下溢时的低 16 位，不增加显示流水延迟。
+    wire signed [8:0] dy = $signed({1'b0,y}) - 9'sd8;
+    wire signed [8:0] de = $signed({1'b0,ey}) - 9'sd80;
+    wire signed [8:0] dm = $signed({1'b0,my}) - 9'sd80;
+    wire signed [8:0] dl = $signed({1'b0,ly}) - 9'sd80;
+    wire [17:0] scaled, product_e, product_m, product_l;
+    lcd_scale #(.FACTOR(155)) live_scale(dy,scaled);
+    lcd_scale earth_scale(de,product_e);
+    lcd_scale mars_scale(dm,product_m);
+    lcd_scale moon_scale(dl,product_l);
+    wire [7:0] earth = 8'd81 + product_e[15:8];
+    wire [7:0] mars  = 8'd81 + product_m[15:8];
+    wire [7:0] moon  = 8'd81 + product_l[15:8];
+    wire [7:0] screen_y = maze ? y : 8'd40 + scaled[15:8];
+    // 一次编辑只重绘一个 32×32 格。起点移动涉及两格，或写入积压时整场兜底。
+    wire full;
+    reg old_sandbox, old_edit, pending_cell;
+    reg [3:0] changed_col;
+    reg [2:0] changed_row;
+    wire [7:0] local_y=y-8'd24;
+    always @(posedge clk) begin
+        if (rst || !sandbox) pending_cell<=0;
+        else if (tile_changed) begin
+            pending_cell<=1;
+            changed_col<=x[8:5];
+            changed_row<=local_y[7:5];
+        end else if (poll && (full || lane==4)) pending_cell<=0;
     end
-    function [7:0] trial_y;
-        input [7:0] physical;
-        reg [15:0] delta;
-        begin
-            delta = (physical-8'd80)*16'd146;
-            trial_y = 8'd81 + delta[15:8];
-        end
-    endfunction
-    wire [7:0] earth=trial_y(ey), mars=trial_y(my), moon=trial_y(ly);
     reg redraw;
     always @(posedge clk) begin
         if (rst) redraw<=0;
-        else if (dirty) redraw<=1;
+        else if (dirty || (tile_changed && (pending_cell || maze_digits[11:9]==6))) redraw<=1;
         else if (poll) redraw<=0;
     end
-    wire full = redraw || first || mode!=old_mode || maze!=old_maze || (maze && selection!=old_selection);
+    assign full = redraw || sandbox!=old_sandbox || first || mode!=old_mode || maze!=old_maze || (maze && selection!=old_selection);
     reg [8:0] from_x, to_x;
     reg [7:0] from_y, to_y;
     always @* begin
@@ -116,6 +130,13 @@ module lcd_window(
                         left=32;
                         right=135;
                     end
+                    if (sandbox && pending_cell) begin
+                        refresh=1;
+                        left={changed_col,5'd0};
+                        right={changed_col,5'd31};
+                        top={changed_row,5'd0}+8'd24;
+                        bottom={changed_row,5'd0}+8'd55;
+                    end
                 end
                 5: begin
                     if (mode) refresh=restart_label!=old_restart;
@@ -125,6 +146,10 @@ module lcd_window(
                     if (maze) begin
                         top=216;
                         right=79;
+                    end
+                    if (sandbox) begin
+                        refresh=old_digits[15]!=old_edit;
+                        right=319;
                     end
                 end
                 6: begin
@@ -144,6 +169,8 @@ module lcd_window(
             lane<=0;
             old_mode<=0;
             old_maze<=0;
+            old_sandbox<=0;
+            old_edit<=0;
             old_digits<=0;
             old_demo<=0;
             old_restart<=0;
@@ -165,6 +192,7 @@ module lcd_window(
                 first<=0;
                 old_mode<=mode;
                 old_maze<=maze;
+                old_sandbox<=sandbox;
                 if (full || lane==0) begin
                     old_x<=x;
                     old_y<=screen_y;
@@ -182,6 +210,7 @@ module lcd_window(
                     old_selection<=selection;
                 end
                 if (full || lane==5) begin
+                    old_edit<=full ? maze_digits[15] : old_digits[15];
                     old_demo<=demo;
                     old_restart<=restart_label;
                 end
@@ -194,11 +223,24 @@ module lcd_window(
     end
 
     scene_renderer scene(.walls(walls),
+        .sandbox(old_sandbox),.spawn(spawn),.addr_lcd(addr_lcd),.tile_lcd(tile_lcd),
         .maze(old_maze), .maze_digits(old_digits),
         .clk(clk), .mode(old_mode), .demo(old_demo), .restart_label(old_restart), .px(px), .py(py),
         .ball_x(old_x), .ball_y(old_y), .earth_y(old_earth),
         .mars_y(old_mars), .moon_y(old_moon), .coord_x(coord_x), .coord_y(coord_y),
         .status(old_status), .landed(old_landed), .scores(old_scores),
         .selection(old_selection), .rgb(rgb)
+    );
+endmodule
+
+// Quartus 18.1 会把普通常数乘法折回 LE，显式指定使用专用乘法器。
+module lcd_scale #(parameter signed [8:0] FACTOR=9'sd146)(
+    input signed [8:0] delta, output signed [17:0] product
+);
+    lpm_mult #(.lpm_widtha(9), .lpm_widthb(9), .lpm_widthp(18),
+               .lpm_representation("SIGNED"), .lpm_pipeline(0),
+               .lpm_hint("DEDICATED_MULTIPLIER_CIRCUITRY=YES")) scale(
+        .dataa(delta), .datab(FACTOR), .result(product),
+        .aclr(1'b0), .sclr(1'b0), .clock(1'b0), .clken(1'b1), .sum(1'b0)
     );
 endmodule

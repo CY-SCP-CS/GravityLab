@@ -1,11 +1,49 @@
 """生成 FPGA 只读字库和界面图块。只有改文字或布局时才需要 Python 3 和 Pillow。"""
+import argparse
+import re
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
 from functools import lru_cache
 
 root = Path(__file__).resolve().parents[1]
 assets = root/'assets'
 assets.mkdir(exist_ok=True)
+
+
+def pack_rows():
+    # 按首次出现顺序编号。不改变原行内的像素顺序，包含未使用图块的补零行。
+    rows = (assets/'ui_tiles.hex').read_text(encoding='ascii').split()
+    if len(rows) != 8192 or not all(re.fullmatch(r'[0-9a-fA-F]{8}', row) for row in rows):
+        raise ValueError('ui_tiles.hex must contain 8192 rows of 8 hex digits')
+    rows = [int(row, 16) for row in rows]
+    # 行号的最高位选 ROM。把列号并入地址，直接读 4 位颜色，不用先读出整行再选列。
+    split = 2048
+    capacity = split + 512
+    dictionary = list(dict.fromkeys(rows))
+    if len(dictionary) > capacity:
+        raise ValueError(f'{len(dictionary)} unique rows exceed {capacity}; resize both the RTL and packer')
+    lookup = {row: i for i, row in enumerate(dictionary)}
+    indices = ''.join(f'{lookup[row]:03x}\n' for row in rows)
+    (assets/'ui_row_index.hex').write_bytes(indices.encode('ascii'))
+
+    def write_pixels(name, bank):
+        # 原图块的最低半字节是最左边像素；按 x=0..7 递增存储。
+        pixels = ''.join(' '.join(f'{row:08x}'[::-1]) + '\n' for row in bank)
+        (assets/name).write_bytes(pixels.encode('ascii'))
+
+    padded = dictionary + [0] * (capacity - len(dictionary))
+    write_pixels('ui_row_dict.hex', padded[:split])
+    write_pixels('ui_row_tail.hex', padded[split:])
+    print(f'UI rows: {len(rows)} -> {len(dictionary)} unique ({capacity} slots)')
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--pack-only', action='store_true', help='只压缩已有 ui_tiles.hex，不重新绘制字体')
+if parser.parse_args().pack_only:
+    pack_rows()
+    raise SystemExit(0)
+
+from PIL import Image, ImageDraw, ImageFont
+
 # 4 位图块索引对应 RGB565，动态球面单独着色。
 colors = ['091322','101f34','172c44','24425c','405d74','7494ac','acc7dc','f3faff',
           '38f2cd','188777','68baff','bda6ff','ff9853','ffd468','ff6378','114340']
@@ -210,6 +248,7 @@ with (assets/'ui_tiles.hex').open('w') as f:
         for y in range(8):
             print(''.join('%x'%k for k in reversed(t[y*8:y*8+8])),file=f)
     for _ in range((1024-len(tiles))*8):print('00000000',file=f)
+pack_rows()
 with (assets/'palette.hex').open('w') as f:
     for c in colors:
         r,g,b=bytes.fromhex(c)
