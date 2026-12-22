@@ -148,7 +148,9 @@ module Course_work_26 #(
         phone_flags=landed;
         if (maze) phone_flags={editing,ranking!=0,assisted};
     end
+    wire [1:0] trial_kind;
     phone_link wireless(
+        .trial_kind(trial_kind),.anchor(anchor),.anchored(rope_enabled),.attached(attached),
         .sandbox(sandbox),.spawn(spawn),.cfg(cfg),.hud(hud),.addr_phone(addr_phone),.tile_phone(tile_phone),
         .walls(walls),.settings(settings),.extra_key(extra_key),
         .clk(clk), .rst(rst), .rx(wifi_rx), .tx(wifi_tx),
@@ -160,11 +162,10 @@ module Course_work_26 #(
         .selection(selection), .landed(phone_flags), .maze(maze), .maze_digits(view_digits)
     );
     reg [3:0] commands;
-    wire [1:0] trial_kind;
     reg [31:0] lcd_digits;
     always @* begin
         commands=actions[7:4];
-        // 实验与迷宫互斥，借用 LCD 专用数据的低两位；不改 ESP 帧。
+        // 实验与迷宫互斥，借用 LCD 专用数据的低两位。
         lcd_digits=view_digits;
         if (mode) lcd_digits[1:0]=trial_kind;
         if (sandbox) begin

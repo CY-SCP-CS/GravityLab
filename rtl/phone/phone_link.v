@@ -22,7 +22,8 @@ module phone_link #(
     input maze, input [31:0] maze_digits,
     input [63:0] walls,input [7:0] settings,output [3:0] extra_key,
     input sandbox, input [6:0] spawn, input [11:0] cfg, input [15:0] hud,
-    output [6:0] addr_phone, input [2:0] tile_phone
+    output [6:0] addr_phone, input [2:0] tile_phone,
+    input [1:0] trial_kind, input [6:0] anchor, input anchored,attached
 );
     wire ready, sending, valid, payload, ok, error, prompt, reboot, request, online;
     wire [7:0] outgoing, incoming, serial;
@@ -71,6 +72,13 @@ module phone_link #(
     end
 
     wire [7:0] flags = {sandbox,maze,calibrating,offline,demo,phone,started,mode};
+    // 速度在沙箱内只有 12 位。两组高四位合为连接标志和锚点地址。
+    // 0xff 表示没有锚点，合法地址的行列范围分别为 0..5 和 0..9。
+    reg [7:0] rope;
+    always @* begin
+        rope=8'hff;
+        if (anchored) rope={attached,anchor};
+    end
     reg [167:0] snapshot;
     always @* begin
         snapshot = {
@@ -78,9 +86,16 @@ module phone_link #(
         vy[15:0],vx[15:0],graph(gy),graph(gx),y,7'b0,x,
         4'b0,status,flags,serial,"L","G"
         };
-        // 沙箱沿用 22 字节帧。普通模式的字段不变，只有 flags[7] 为 1 时复用。
+        // 实验不使用倾角。旧版 graph 的值域不含 -128，故用 0x80 标记新格式。
+        if (mode) begin
+            snapshot[8*8+:8]={6'd0,trial_kind};
+            snapshot[9*8+:8]=8'h80;
+        end
         if (sandbox) begin
-            snapshot[4*8+:8]={cfg[11:8],settings[3:0]};
+            // 沙箱没有迷宫的摩擦选择键，借该位标记绳索扩展。
+            snapshot[4*8+:8]={cfg[11:8],settings[3:1],1'b1};
+            snapshot[11*8+4+:4]=rope[7:4];
+            snapshot[13*8+4+:4]=rope[3:0];
             snapshot[6*8+:8]={spawn,x[8]};
             snapshot[8*8+:16]=hud;
             snapshot[14*8+:32]=maze_digits;

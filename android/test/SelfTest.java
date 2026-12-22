@@ -6,6 +6,12 @@ import java.util.*;
 
 // 把 Questa 独立采到的串口回包送进应用实际使用的协议类。
 public final class SelfTest {
+    private static Board parse(byte[] p) throws IOException {
+        p[21]=0;
+        for(int i=0;i<21;i++) p[21]+=p[i];
+        return Board.exchange(new DataInputStream(new ByteArrayInputStream(p)),
+            new ByteArrayOutputStream(),Board.command(p[2],0,false,0,0));
+    }
     public static void main(String[] args) throws Exception {
         List<String> lines=Files.readAllLines(Paths.get(args[0]));
         byte[] p=new byte[lines.size()];
@@ -60,6 +66,35 @@ public final class SelfTest {
             box.box.spawn!=36 || box.box.config!=0x840 || box.x!=301 || box.y!=120 ||
             box.impacts!=12 || box.centiseconds!=4628 || !box.stateName().equals("沙箱编辑"))
             throw new AssertionError("sandbox frame");
+        if (!box.box.ropeSupport || box.box.anchor!=18 || !box.box.attached ||
+            box.vx!=-384 || box.vy!=768) throw new AssertionError("rope and signed velocity");
+        byte[] rope=p.clone();
+        rope[11]&=127;
+        Board cut=parse(rope);
+        if (cut.box.attached || cut.box.anchor!=18 || cut.vx!=-384) throw new AssertionError("cut");
+        rope[11]|=240; rope[13]|=240;
+        if (parse(rope).box.hasAnchor()) throw new AssertionError("no anchor");
+        rope[4]&=254; rope[13]&=15;
+        Board old=parse(rope);
+        if (old.box.ropeSupport || old.vx!=-384 || old.vy!=768) throw new AssertionError("legacy");
+        if ((Board.command(4,41,true,0,0)[3]&255)!=57 ||
+            Board.command(5,38,false,0,0)[3]!=38 || Board.command(6,40,false,0,0)[3]!=40)
+            throw new AssertionError("K9 K6 K8");
+        List<String> frames=Files.readAllLines(Paths.get(args[0]).resolveSibling("trial_frames.hex"));
+        if (frames.size()!=88) throw new AssertionError("trial frame count");
+        for(int k=0;k<4;k++) {
+            byte[] trial=new byte[22];
+            for(int j=0;j<22;j++) trial[j]=(byte)Integer.parseInt(frames.get(22*k+j).trim(),16);
+            Board t=Board.exchange(new DataInputStream(new ByteArrayInputStream(trial)),out,cmd);
+            if(!t.trial || t.kind!=k || t.periodic()!=(k%2==1) || t.height[0]!=192 ||
+               t.steps[2]!=247 || Math.abs(t.angle(0)-Math.toRadians(15))>0.0001)
+                throw new AssertionError("trial kind");
+            trial[14]=(byte)136;
+            if (Math.abs(parse(trial).angle(0)+Math.toRadians(15))>0.0001)
+                throw new AssertionError("half cycle");
+            trial[9]=0;
+            if (parse(trial).kind!=-1) throw new AssertionError("legacy experiment");
+        }
         int[] cells=new int[60];
         int mask=0;
         for (int i=0;i<16;i++) {
@@ -93,7 +128,7 @@ public final class SelfTest {
         if(t.ax<5 || t.ay!=0) throw new AssertionError("gyro direction");
         for(int i=0;i<100;i++) t.sample(0,0,9.81f,0,false,1070000000L+20000000L*i);
         if(t.ax!=0 || t.ay!=0) throw new AssertionError("drift");
-        System.out.println("PASS Android command, UART snapshot, split reads, 22 damaged frames, tilt, gyro, drift correction, maze telemetry, sandbox UART, pause and 60 tiles");
+        System.out.println("PASS Android command, UART snapshot, split reads, 22 damaged frames, tilt, gyro, drift correction, maze telemetry, sandbox UART, pause, 60 tiles, four trials, rope, sign extension and legacy frames");
     }
 }
 

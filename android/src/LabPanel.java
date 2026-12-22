@@ -139,7 +139,26 @@ final class LabPanel extends View {
             }
             if (tile!=0) mid(c,SYMBOLS[tile],x+16,y+21,14,WHITE);
         }
+        if (s.hasAnchor()) {
+            float ax=26+32*(s.anchor&15), ay=60+32*(s.anchor>>4);
+            float bx=10+board.x, by=20+board.y;
+            // 编辑时球是光标，初始绳索应连接金色起点。
+            if (s.editing) {
+                bx=26+32*(s.spawn&15);
+                by=60+32*(s.spawn>>4);
+            }
+            if (s.attached || s.editing) line(c,ax,ay,bx,by,0xffffd468,2);
+            dot(c,ax,ay,6,ORANGE);
+            dot(c,ax,ay,2,BG);
+        }
         ball(c,10+board.x,20+board.y,MINT);
+        // 光标正好压住锚点时，保留外圈作为设锚反馈。
+        if (s.hasAnchor() && s.editing) {
+            ink.setStyle(Paint.Style.STROKE);
+            ink.setColor(ORANGE);
+            ink.setStrokeWidth(2);
+            c.drawCircle(26+32*(s.anchor&15),60+32*(s.anchor>>4),11,ink);
+        }
         box(c,10,248,165,316,BG);
         box(c,175,248,330,316,BG);
         if (s.editing) {
@@ -155,6 +174,11 @@ final class LabPanel extends View {
         }
         String info="金框为起点   ·   青色为光标";
         if (!s.editing || s.adjusting) info="正在调节   "+s.parameter(s.item);
+        if (s.hasAnchor()) {
+            if (s.editing && !s.adjusting) info="橙点为锚点   ·   金框为起点";
+            else if (s.attached) info="已牵线   ·   "+s.parameter(s.item);
+            else info="已剪线   ·   "+s.parameter(s.item);
+        }
         if (groups!=4095) info="正在同步地图   "+Integer.bitCount(groups)+" / 12";
         mid(c,info,170,345,14,BLUE);
     }
@@ -298,9 +322,83 @@ final class LabPanel extends View {
         }
     }
 
+    // 三球的 80..192 表示路程或周期相位。成绩只采用板端停表值。
+    private void apparatus(Canvas c,int i,int x,int color) {
+        float t=(float)board.progress(i);
+        switch (board.kind) {
+            case 1: {
+                // 三组弹簧振幅相同，平衡位置随 g 下移。
+                int gravity=1468;
+                if (i==1) gravity=558;
+                if (i==2) gravity=242;
+                float equilibrium=161+52f*gravity/1468;
+                float y=equilibrium-21*(float)Math.cos(board.phase(i));
+                for (int j=-4;j<5;j++) line(c,x+j*8,equilibrium,x+j*8+4,equilibrium,EDGE,1.5f);
+                line(c,x-23,107,x+23,107,SOFT,2);
+                path.reset();
+                path.moveTo(x,107);
+                path.lineTo(x,114);
+                for (int n=1;n<=12;n++) {
+                    int dx=9;
+                    if (n%2==0) dx=-9;
+                    path.lineTo(x+dx,114+(y-128)*n/13f);
+                }
+                path.lineTo(x,y-14);
+                path.lineTo(x,y);
+                ink.setStyle(Paint.Style.STROKE);
+                ink.setStrokeWidth(1.7f);
+                ink.setColor(color);
+                c.drawPath(path,ink);
+                ball(c,x,y,color);
+                break;
+            }
+            case 2: {
+                line(c,x-35,146,x+35,216,SOFT,2);
+                line(c,x-35,146,x-35,216,EDGE,1.5f);
+                line(c,x-35,216,x+35,216,EDGE,1.5f);
+                mid(c,"45°",x-15,208,11,SOFT);
+                ball(c,x-29+68*t,140+68*t,color);
+                break;
+            }
+            case 3: {
+                double a=board.angle(i);
+                float u=x+116*(float)Math.sin(a),v=114+116*(float)Math.cos(a);
+                line(c,x-18,109,x+18,109,SOFT,2);
+                for (int y=122;y<229;y+=8) line(c,x,y,x,y+3,EDGE,1);
+                ink.setStyle(Paint.Style.STROKE);
+                ink.setStrokeWidth(1.5f);
+                ink.setColor(EDGE);
+                c.drawArc(x-116,-2,x+116,230,75,30,false,ink);
+                line(c,x,114,u,v,color,1.8f);
+                dot(c,x,114,4,WHITE);
+                ball(c,u,v,color);
+                break;
+            }
+            case 0:
+                line(c,x,112,x,247,EDGE,1);
+                for (int n=0;n<=8;n++) {
+                    float yy=112+n*17;
+                    line(c,x-34,yy,x-30,yy,EDGE,1);
+                    line(c,x+30,yy,x+34,yy,EDGE,1);
+                }
+                line(c,x-30,257,x+30,257,color,1);
+                ball(c,x,112+t*136,color);
+                break;
+            default:
+                box(c,x-32,174,x+32,180,EDGE);
+                box(c,x-32,174,x-32+64*t,180,color);
+                mid(c,Math.round(100*t)+"%",x,159,16,color);
+        }
+    }
+
     private void experiment(Canvas c) {
-        text(c,"三球落体",15,27,16,WHITE,Paint.Align.LEFT);
+        String title="三星球对比";
+        if (board.kind>=0) title=Board.EXPERIMENT[board.kind];
+        text(c,title,15,27,17,WHITE,Paint.Align.LEFT);
         text(c,board.stateName(),325,27,13,MINT,Paint.Align.RIGHT);
+        String metric="用时";
+        if (board.periodic()) metric="周期";
+        if (board.kind<0) metric="读数";
         for (int i=0;i<3;i++) {
             int x=170+(1-i)*108;
             int color=COLORS[i];
@@ -308,20 +406,14 @@ final class LabPanel extends View {
             if (i==board.selection) line(c,x-38,43,x+38,43,color,3);
             mid(c,NAMES[i],x,71,16,color);
             mid(c,G[i],x,92,12,SOFT);
-            line(c,x,112,x,247,EDGE,1);
-            for (int n=0;n<=8;n++) {
-                float yy=112+n*17;
-                line(c,x-34,yy,x-30,yy,EDGE,1);
-                line(c,x+30,yy,x+34,yy,EDGE,1);
-            }
-            line(c,x-30,257,x+30,257,color,1);
-            ball(c,x,112+(board.height[i]-80)*136f/112,color);
+            apparatus(c,i,x,color);
             String result="—";
             if ((board.landed&(1<<i))!=0)
                 result=String.format(Locale.US,"%.2f s",board.steps[i]/100f);
             mid(c,result,x,287,17,color);
         }
-        mid(c,"数码管当前显示  ·  "+NAMES[board.selection],170,331,14,WHITE);
-        mid(c,"固定重力实验不受手机倾斜影响",170,351,11,SOFT);
+        mid(c,"数码管  ·  "+NAMES[board.selection]+"  /  "+metric,170,328,14,WHITE);
+        if (board.kind>=0) mid(c,Board.HINT[board.kind],170,350,11,SOFT);
+        else mid(c,"旧固件未回传实验类型，请查看底板屏幕",170,350,11,ORANGE);
     }
 }

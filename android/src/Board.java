@@ -18,6 +18,21 @@ final class Board {
         "编辑地图","本关第一","本关第二","本关第三","正在保存","已存档","存储失败","迷宫挑战","踩中陷阱","挑战成功"};
     final int settings, block, walls;
     final Sandbox box;
+    // 旧固件不回传实验种类。保持显示进度，避免把振动相位当作高度。
+    final int kind;
+    static final String[] EXPERIMENT={"自由落体","弹簧振子","45° 斜面","小角度单摆"};
+    static final String[] HINT={
+        "比较三球从同一高度落地的用时。",
+        "三组弹簧的周期相同，平衡位置随重力改变。",
+        "比较三球滑到光滑斜面底端的用时。",
+        "等长单摆完成一次往返，重力越强，周期越短。"
+    };
+    boolean periodic() { return kind==1 || kind==3; }
+    double progress(int planet) {
+        return Math.max(0,Math.min(112,height[planet]-80))/112.0;
+    }
+    double phase(int planet) { return 2*Math.PI*progress(planet); }
+    double angle(int planet) { return Math.toRadians(15)*Math.cos(phase(planet)); }
 
     // flags 的最高位标识沙箱。地图每帧只传一行的左半或右半。
     static final class Sandbox {
@@ -29,9 +44,19 @@ final class Board {
             {"0%","50%","75%","100%"},{"无","1/64","2/64","4/64"},{"¼×","½×","1×","2×"}
         };
         final int hud,config,spawn,group,cells,tool,gravity,item;
-        final boolean editing,adjusting,paused;
+        final boolean editing,adjusting,paused,ropeSupport,attached;
+        final int anchor;
+        boolean hasAnchor() { return anchor>=0; }
 
         Sandbox(byte[] p) throws IOException {
+            // 两个速度高字节的高四位拼成绳索状态。0xff 表示未设锚。
+            ropeSupport=(p[4]&1)!=0;
+            int rope=(p[11]&240)|((p[13]&255)>>4);
+            if (!ropeSupport || rope==255) anchor=-1;
+            else anchor=rope&127;
+            if (hasAnchor() && ((anchor&15)>9 || (anchor>>4)>5))
+                throw new IOException("锚点越界");
+            attached=hasAnchor() && (rope&128)!=0;
             hud=word(p,8)&65535;
             config=((p[4]&240)<<4)|(p[20]&255);
             spawn=(p[6]&255)>>1;
@@ -128,13 +153,22 @@ final class Board {
             selection=(p[20]&255)>>3;
             landed=p[20]&7;
         }
-        vx = word(p,10);
-        vy = word(p,12);
+        if (box!=null && box.ropeSupport) {
+            vx=signed12(word(p,10));
+            vy=signed12(word(p,12));
+        } else {
+            vx=word(p,10);
+            vy=word(p,12);
+        }
         for (int i=0; i<3; i++) {
             height[i] = p[14+i]&255;
             steps[i] = p[17+i]&255;
         }
         trial = (flags&1)!=0;
+        if (trial && p[9]==-128) {
+            kind=p[8]&255;
+            if (kind>3) throw new IOException("未知实验类型");
+        } else kind=-1;
         started = (flags&2)!=0;
         phone = (flags&4)!=0;
         demo = (flags&8)!=0;
@@ -161,6 +195,10 @@ final class Board {
             total=total*10+d;
         }
         return total;
+    }
+
+    private static int signed12(int n) {
+        return (n<<20)>>20;
     }
 
     private static int word(byte[] p, int n) {

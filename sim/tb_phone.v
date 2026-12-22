@@ -4,7 +4,10 @@ module tb_phone;
     reg clk=0, rst=1, rx=1, demo=0;
     always #5 clk=!clk;
     wire tx, active, phone, update;
-    reg test_maze=0,test_box=0;
+    reg test_maze=0,test_box=0,test_trial=0;
+    reg [1:0] test_kind=0;
+    reg anchored=1,attached=1;
+    integer trial_fd,round_no;
     wire [6:0] map_addr;
     reg [2:0] map_data;
     // 同步读口模型。序号 1 读第 0 行的第 5..9 列。
@@ -18,9 +21,9 @@ module tb_phone;
     phone_control controls(clk,rst,demo,1'b0,active,1'b0,20'sd7,-20'sd5,
         ax,ay,physical,remote,phone,update,keys,gx,gy);
     phone_link #(.DIV(DIV),.BOOT(1600),.TIMEOUT(25000),.EXPIRE(30000)) dut(
-        clk,rst,rx,tx,active,remote,ax,ay,1'b0,1'b0,phone,demo,1'b0,1'b0,
+        clk,rst,rx,tx,active,remote,ax,ay,test_trial,1'b0,phone,demo,1'b0,1'b0,
         test_status,9'd301,8'd120,gx,gy,-20'sd384,20'sd768,
-        8'd192,8'd150,8'd90,24'hf7a365,2'd1,3'd3,test_maze,32'h01204628,64'd0,8'd0,,test_box,7'h24,12'h840,16'h8210,map_addr,map_data);
+        8'd192,8'd150,8'd90,24'hf7a365,2'd1,3'd3,test_maze,32'h01204628,64'd0,8'd0,,test_box,7'h24,12'h840,16'h8210,map_addr,map_data,test_kind,7'h12,anchored,attached);
     // 同一条 RX 也送入真实整机。仅缩短等待时间与仿真步长。
     tri1 scl,sda;
     wire [3:0] rows;
@@ -115,11 +118,17 @@ module tb_phone;
             check(sum==logdata[cursor+21]);
             check(logdata[cursor]=="G" && logdata[cursor+1]=="L");
             check(logdata[cursor+2]==1);
-            if (test_box) begin
+            if (test_trial) begin
+                check(logdata[cursor+3]==5);
+                check(logdata[cursor+8]==test_kind && logdata[cursor+9]==128);
+                fd=trial_fd;
+            end else if (test_box) begin
                 check(logdata[cursor+3]==132);
+                check(logdata[cursor+11][3:0]==14 && logdata[cursor+13][3:0]==3);
+                check(logdata[cursor+11][7:4]==9 && logdata[cursor+13][7:4]==2);
                 check(logdata[cursor+6]==8'h49);
                 check({logdata[cursor+19],logdata[cursor+18]}==16'h58d1);
-                check(logdata[cursor+4]==8'h80 && logdata[cursor+20]==8'h40);
+                check(logdata[cursor+4]==8'h81 && logdata[cursor+20]==8'h40);
                 fd=$fopen("results/sandbox_frame.hex","w");
             end else begin
             if (test_maze) check(logdata[cursor+3]==68);
@@ -130,7 +139,7 @@ module tb_phone;
             else fd=$fopen("results/telemetry.hex","w");
             end
             for(i=0;i<22;i=i+1) $fdisplay(fd,"%02x",logdata[cursor+i]);
-            $fclose(fd);
+            if (!test_trial) $fclose(fd);
             cursor=cursor+22;
             repeat(10) @(negedge clk);
             send_text({"SEND OK",EOL});
@@ -167,11 +176,27 @@ module tb_phone;
         send_frame(56'ha55a0114e01004);
         reply;
         test_box=0;
+        test_trial=1; test_status=8;
+        trial_fd=$fopen("results/trial_frames.hex","w");
+        for (round_no=0;round_no<4;round_no=round_no+1) begin
+            test_kind=round_no[1:0];
+            send_text("+IPD,2,7:");
+            send_frame(56'ha55a0114e01004);
+            reply;
+        end
+        $fclose(trial_fd);
+        test_trial=0; test_status=12;
         send_text("+IPD,2,14:");
         send_frame(56'ha55a0114e01004);
         send_frame(56'ha55a0114e01004);
         check(pulses==1);
         check(board.mode);
+        // 手机 K9 依次切换四项实验。每次换项应当清零。
+        for (round_no=0;round_no<4;round_no=round_no+1) begin
+            send_text("+IPD,2,7:");
+            send_frame({16'ha55a,8'd32+round_no[7:0],24'h390000,8'h58+round_no[7:0]});
+            check(board.trial_kind==((round_no+1)%4) && !board.started);
+        end
         send_text("+IPD,2,7:");
         send_frame(56'ha55a0212000013);
         repeat(10000) @(negedge clk);
@@ -217,8 +242,14 @@ module tb_phone;
         check(board.sandbox && board.editing);
         send_text("+IPD,2,7:"); send_frame(56'ha55a1137000047);
         check(board.extras.world.cells_b[1]==1);
+        send_text("+IPD,2,7:"); send_frame(56'ha55a1436000049);
+        check(board.rope_enabled && board.anchor==1);
         send_text("+IPD,2,7:"); send_frame(56'ha55a123900004a);
-        check(board.sandbox && !board.editing);
+        check(board.sandbox && !board.editing && board.attached);
+        send_text("+IPD,2,7:"); send_frame(56'ha55a153800004c);
+        check(!board.attached && board.rope_enabled);
+        send_text("+IPD,2,7:"); send_frame(56'ha55a163600004b);
+        check(board.attached);
         send_text("+IPD,2,7:"); send_frame(56'ha55a1314000026);
         check(!board.sandbox && !board.mode);
         repeat(30100) @(negedge clk);
@@ -228,7 +259,7 @@ module tb_phone;
         $finish;
     end
     initial begin
-        #2000000;
+        #4000000;
         $display("FAIL phone timeout count=%0d cursor=%0d",count,cursor);
         $finish;
     end
